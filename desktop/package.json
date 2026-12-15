@@ -1,0 +1,28 @@
+{
+  "name": "algammal-3d-design-studio",
+  "version": "1.0.0",
+  "description": "ALGAMMAL 3D DESIGN STUDIO — Professional 3D Typography & Graphic Design Engine",
+  "author": "م / وائل الجمال",
+  "main": "main.cjs",
+  "scripts": {
+    "prepare-app": "node prepare.cjs",
+    "start": "npm run prepare-app && electron .",
+    "dist": "npm run prepare-app && electron-builder --win nsis portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.algammal.design3d.studio",
+    "productName": "ALGAMMAL 3D DESIGN STUDIO",
+    "copyright": "جميع الحقوق محفوظة 2026 - 2027",
+    "files": ["main.cjs", "preload.cjs", "app/**"],
+    "directories": { "output": "release" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "artifactName": "ALGAMMAL-3D-DESIGN-STUDIO-${version}-${target}.${ext}"
+    },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true }
+  }
+}

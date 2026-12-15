@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ALGAMMAL License Manager</title>
+<!--
+  ALGAMMAL License Manager — STANDALONE developer / support tool.
+  * Do NOT ship this file with the customer installer. It is not referenced by the application.
+  * The ECDSA P-256 PRIVATE signing key is stored ONLY inside an AES-256-GCM vault (PBKDF2-SHA256, 250k iterations)
+    that can be opened with the developer password. The application contains only the PUBLIC key.
+  * Works fully offline (Web Crypto API, no network requests).
+-->
+<style>
+  :root { --bg:#08080b; --panel:#101015; --panel2:#17171f; --line:#2e2718; --fg:#ece8de; --dim:#8f897c; --gold:#d4af37; --gold2:#f6dc84; --ok:#34d399; --bad:#f87171; }
+  * { box-sizing: border-box; }
+  body { margin:0; background: radial-gradient(ellipse at 50% 0%, #1b160c 0%, var(--bg) 55%); color: var(--fg); font: 13px/1.5 'Segoe UI', Tahoma, system-ui, sans-serif; min-height: 100vh; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 18px 80px; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: .12em; background: linear-gradient(180deg,#fff3b8,#e2a929 55%,#8a5a0d); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--dim); font-size: 11px; letter-spacing: .25em; text-transform: uppercase; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+  .card h2 { margin: 0 0 12px; font-size: 12px; color: var(--gold); letter-spacing: .12em; text-transform: uppercase; }
+  label { display:block; font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; margin: 10px 0 4px; }
+  input, select, textarea { width: 100%; background: var(--panel2); border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 9px 11px; font: inherit; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--gold); }
+  textarea { font-family: Consolas, monospace; font-size: 11.5px; resize: vertical; word-break: break-all; }
+  button { background: var(--panel2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; transition: .15s; }
+  button:hover { border-color: var(--gold); color: var(--gold2); }
+  button.primary { background: linear-gradient(135deg,var(--gold2),var(--gold)); color: #1a1405; border: none; font-weight: 700; box-shadow: 0 0 16px rgba(212,175,55,.3); }
+  button.primary:hover { filter: brightness(1.1); color:#1a1405; }
+  button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  .row { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; } .row3 { display:grid; gap:12px; grid-template-columns: 1fr 1fr 1fr; }
+  .flex { display:flex; gap:8px; align-items:center; } .grow { flex:1; }
+  table { width:100%; border-collapse: collapse; font-size: 12px; } th { text-align:left; color: var(--dim); font-weight: 500; font-size: 10.5px; text-transform: uppercase; letter-spacing:.08em; padding: 6px 8px; border-bottom: 1px solid var(--line); } td { padding: 7px 8px; border-bottom: 1px solid #1d1a12; vertical-align: middle; }
+  .mono { font-family: Consolas, monospace; font-size: 11.5px; }
+  .tag { display:inline-block; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; border: 1px solid; }
+  .tag.ok { color: var(--ok); border-color: #146c4b; background: rgba(52,211,153,.08); } .tag.bad { color: var(--bad); border-color: #7f1d1d; background: rgba(248,113,113,.08); } .tag.warn { color:#fbbf24; border-color:#78520b; }
+  .msg { margin-top: 10px; padding: 8px 11px; border-radius: 8px; font-size: 12px; } .msg.ok { background: rgba(52,211,153,.08); border:1px solid #146c4b; color: var(--ok);} .msg.bad { background: rgba(248,113,113,.08); border:1px solid #7f1d1d; color: var(--bad);}
+  .login { max-width: 400px; margin: 12vh auto 0; }
+  .hide { display:none !important; }
+  footer { text-align:center; color: var(--dim); font-size: 11px; margin-top: 36px; line-height: 1.7; }
+  .kv { display:grid; grid-template-columns: 130px 1fr; gap: 4px 10px; font-size: 12px; } .kv b { color: var(--dim); font-weight:500; }
+  .top { display:flex; justify-content: space-between; align-items:flex-end; gap: 12px; flex-wrap: wrap; }
+  @media (max-width: 760px) { .row, .row3 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div><h1>ALGAMMAL License Manager</h1><div class="sub">ALGAMMAL 3D DESIGN STUDIO · Developer &amp; Support Console</div></div>
+    <div id="who" class="flex hide"><span class="tag ok" id="whoTag"></span><button id="btnLogout">Logout</button></div>
+  </div>
+
+  <!-- LOGIN -->
+  <div id="loginView" class="card login">
+    <h2>Developer login</h2>
+    <label>Username</label><input id="lUser" value="admin" autocomplete="username" />
+    <label>Password</label><input id="lPass" type="password" autocomplete="current-password" />
+    <div class="flex" style="margin-top:14px"><button class="primary grow" id="btnLogin">Unlock</button></div>
+    <div id="loginMsg"></div>
+    <div style="color:var(--dim);font-size:11px;margin-top:12px">The signing key is decrypted in memory only after a correct password and is wiped on logout.</div>
+  </div>
+
+  <!-- APP -->
+  <div id="appView" class="hide">
+    <div class="card">
+      <h2>Generate Activation Code</h2>
+      <div class="row">
+        <div><label>Hardware ID (paste from customer)</label><input id="gHwid" class="mono" placeholder="ALG-XXXX-XXXX-XXXX-XXXX" spellcheck="false" /></div>
+        <div><label>Customer / owner name</label><input id="gOwner" placeholder="Customer name" /></div>
+      </div>
+      <div class="row3">
+        <div><label>License type</label><select id="gType"><option>PRO</option><option>ENTERPRISE</option><option>TRIAL</option></select></div>
+        <div><label>Duration</label><select id="gDur"><option value="0">Lifetime (no expiry)</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">1 year</option><option value="730">2 years</option></select></div>
+        <div><label>&nbsp;</label><button class="primary" id="btnGen" style="width:100%">Generate Activation Code</button></div>
+      </div>
+      <div id="genOut" class="hide">
+        <label>Activation code (send this to the customer)</label>
+        <textarea id="gCode" rows="4" readonly></textarea>
+        <div class="flex" style="margin-top:8px"><button id="btnCopy">Copy</button><span id="copyOk" class="tag ok hide">Copied ✓</span></div>
+      </div>
+      <div id="genMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Issued licenses</h2>
+      <div style="overflow:auto"><table id="tbl"><thead><tr><th>ID</th><th>Owner</th><th>Hardware ID</th><th>Type</th><th>Issued</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead><tbody></tbody></table></div>
+      <div id="tblEmpty" style="color:var(--dim);padding:10px 4px">No licenses issued from this console yet.</div>
+      <div class="flex" style="margin-top:12px;flex-wrap:wrap"><button id="btnExport">Export database (JSON)</button><button id="btnImport">Import database</button><input type="file" id="fileImport" accept=".json" class="hide" /></div>
+      <div id="actOut" class="hide"><label id="actLabel">Result</label><textarea id="actCode" rows="3" readonly></textarea><div class="flex" style="margin-top:8px"><button id="btnCopy2">Copy</button></div></div>
+    </div>
+
+    <div class="row">
+      <div class="card">
+        <h2>Verify a code / Device data</h2>
+        <label>Paste activation code</label><textarea id="vCode" rows="3" placeholder="ALG1.…"></textarea>
+        <div class="flex" style="margin-top:8px"><button id="btnVerify">Verify signature</button></div>
+        <div id="vOut"></div>
+      </div>
+      <div class="card" id="adminCard">
+        <h2>Operators &amp; password</h2>
+        <div id="opList" style="margin-bottom:8px"></div>
+        <div class="row"><div><label>New operator name</label><input id="opName" /></div><div><label>Role</label><select id="opRole"><option value="support">support (generate only)</option><option value="admin">admin (full)</option></select></div></div>
+        <label>Operator password (min 8)</label><input id="opPass" type="password" />
+        <div class="flex" style="margin-top:8px"><button id="btnAddOp">Add operator</button><button id="btnChPass">Change my password</button></div>
+        <div id="opMsg"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer dir="rtl"><div>جميع الحقوق محفوظة | 2026 - 2027</div><div>تطوير وبرمجة م / وائل الجمال | 01222355769</div></footer>
+</div>
+
+<script>
+'use strict';
+const PUBLIC_JWK = {"kty":"EC","crv":"P-256","x":"nPMqw1AJrNXOPtgf9cpKsnzHLcv1jCb58sw6-UK3Lk0","y":"p_Y08Y9ry3bDw8J9A_PdancHMkddI5yqz3TQ_TAD4uo"};
+const EMBEDDED_VAULT = {"v":1,"kdf":"PBKDF2-SHA256-250000","salt":"aBLWRfa3CuA/jHcpR+IG1Q==","iv":"nF4DoUB1wHAUl4bK","ct":"xiXdZEubI0CVOQjlfJUOxTx7hmKvPndD4zxV05sJbyF6gkpvoHj1KnQWwN+bnH/2d3DcUNYAQCqdOiR2PE7OSScaUO9XKXjqUnlczji0N+XsOlVFYhdCnRT6w8n9ThzujjofutdDSwhSzqeNBTRKKWziQZIVTdQ5ZLG53NaqJ/WCcug57g/1p0TVCnRMuRYUJWbJ7OkdLAdD72LVRbbGAKU99I9oTCo1jVbh4P4zUaxu0GAIqotHHlrmksZt1PQ5CjcCmK4fmE6AhQktRethfediDKdWWCSLfQ1rloR3"};
+const PRODUCT = 'ALG3D';
+const $ = (id) => document.getElementById(id);
+const te = new TextEncoder(), td = new TextDecoder();
+const b64 = (u) => { let s=''; u.forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64u = (u) => b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u = (s) => unb64(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'='));
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let session = null; // { name, role, privKey (CryptoKey), jwk }
+
+async function deriveKey(pw, salt, usage) {
+  const km = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name:'PBKDF2', salt, iterations:250000, hash:'SHA-256' }, km, { name:'AES-GCM', length:256 }, false, usage);
+}
+async function openVault(v, pw) {
+  const key = await deriveKey(pw, unb64(v.salt), ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name:'AES-GCM', iv: unb64(v.iv) }, key, unb64(v.ct));
+  return JSON.parse(td.decode(pt));
+}
+async function sealVault(jwk, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pw, salt, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, te.encode(JSON.stringify(jwk))));
+  return { v:1, kdf:'PBKDF2-SHA256-250000', salt:b64(salt), iv:b64(iv), ct:b64(ct) };
+}
+function users() {
+  let u = load('algLM.users', null);
+  if (!u) { u = [{ name:'admin', role:'admin', vault: EMBEDDED_VAULT }]; save('algLM.users', u); }
+  return u;
+}
+const msg = (el, text, ok) => { el.innerHTML = text ? `<div class="msg ${ok?'ok':'bad'}">${text}</div>` : ''; };
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- login ----------
+$('btnLogin').onclick = async () => {
+  const name = $('lUser').value.trim(), pw = $('lPass').value;
+  const u = users().find(x => x.name === name);
+  if (!u) return msg($('loginMsg'), 'Unknown user.', false);
+  try {
+    const jwk = await openVault(u.vault, pw);
+    const privKey = await crypto.subtle.importKey('jwk', jwk, { name:'ECDSA', namedCurve:'P-256' }, false, ['sign']);
+    session = { name: u.name, role: u.role, privKey, jwk };
+    $('lPass').value = ''; msg($('loginMsg'), '', true);
+    $('loginView').classList.add('hide'); $('appView').classList.remove('hide'); $('who').classList.remove('hide');
+    $('whoTag').textContent = `${u.name} · ${u.role}`;
+    $('adminCard').classList.toggle('hide', u.role !== 'admin');
+    render();
+  } catch { msg($('loginMsg'), 'Wrong password.', false); }
+};
+$('lPass').addEventListener('keydown', e => e.key === 'Enter' && $('btnLogin').click());
+$('btnLogout').onclick = () => { session = null; location.reload(); };
+
+// ---------- signing ----------
+async function sign(prefix, payload) {
+  const bytes = te.encode(JSON.stringify(payload));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name:'ECDSA', hash:'SHA-256' }, session.privKey, bytes));
+  return `${prefix}.${b64u(bytes)}.${b64u(sig)}`;
+}
+async function verify(code, prefix) {
+  const [pre, pl, sg] = code.replace(/\s+/g,'').split('.');
+  if (pre !== prefix || !pl || !sg) throw new Error('Malformed code');
+  const pub = await crypto.subtle.importKey('jwk', PUBLIC_JWK, { name:'ECDSA', namedCurve:'P-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify({ name:'ECDSA', hash:'SHA-256' }, pub, unb64u(sg), unb64u(pl));
+  return { ok, payload: JSON.parse(td.decode(unb64u(pl))) };
+}
+const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
+const HW = /^ALG-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
+const fmt = (t) => t ? new Date(t*1000).toLocaleDateString() : 'Lifetime';
+
+async function issue(hwid, owner, type, days) {
+  hwid = hwid.trim().toUpperCase();
+  if (!HW.test(hwid)) throw new Error('Invalid Hardware ID format (expected ALG-XXXX-XXXX-XXXX-XXXX).');
+  const now = Math.floor(Date.now()/1000);
+  const payload = { p: PRODUCT, h: hwid, t: type, i: now, e: days > 0 ? now + days*86400 : 0, n: rid(), o: owner || '' };
+  const code = await sign('ALG1', payload);
+  const db = load('algLM.licenses', []); db.unshift({ ...payload, code, status:'active', by: session.name }); save('algLM.licenses', db);
+  return { code, payload };
+}
+
+$('btnGen').onclick = async () => {
+  try {
+    const r = await issue($('gHwid').value, $('gOwner').value.trim(), $('gType').value, +$('gDur').value);
+    $('gCode').value = r.code; $('genOut').classList.remove('hide');
+    msg($('genMsg'), `License <b>${r.payload.n}</b> created for <span class="mono">${esc(r.payload.h)}</span> — ${esc(r.payload.t)} · ${fmt(r.payload.e)}`, true);
+    render();
+  } catch (e) { msg($('genMsg'), esc(e.message), false); $('genOut').classList.add('hide'); }
+};
+const copy = async (text, flash) => { try { await navigator.clipboard.writeText(text); } catch { const t=document.createElement('textarea'); t.value=text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } if (flash) { flash.classList.remove('hide'); setTimeout(()=>flash.classList.add('hide'),1500);} };
+$('btnCopy').onclick = () => copy($('gCode').value, $('copyOk'));
+$('btnCopy2').onclick = () => copy($('actCode').value);
+
+// ---------- table ----------
+function render() {
+  const db = load('algLM.licenses', []);
+  const now = Date.now()/1000;
+  $('tblEmpty').classList.toggle('hide', db.length > 0);
+  $('tbl').querySelector('tbody').innerHTML = db.map((l, i) => {
+    const st = l.status === 'revoked' ? '<span class="tag bad">revoked</span>' : (l.e && l.e < now ? '<span class="tag warn">expired</span>' : '<span class="tag ok">active</span>');
+    const admin = session && session.role === 'admin';
+    return `<tr><td class="mono">${l.n}</td><td>${esc(l.o||'—')}</td><td class="mono">${l.h}</td><td>${l.t}</td><td>${fmt(l.i)}</td><td>${fmt(l.e)}</td><td>${st}</td>
+      <td class="flex"><button data-a="copy" data-i="${i}">Code</button>${admin ? `<button class="danger" data-a="revoke" data-i="${i}" ${l.status==='revoked'?'disabled':''}>Revoke</button><button data-a="move" data-i="${i}">Move device</button>` : ''}</td></tr>`;
+  }).join('');
+  $('opList').innerHTML = users().map(u => `<span class="tag ok" style="margin-right:6px">${esc(u.name)} · ${u.role}</span>`).join('');
+}
+$('tbl').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const db = load('algLM.licenses', []); const l = db[+b.dataset.i]; if (!l) return;
+  const show = (label, text) => { $('actLabel').textContent = label; $('actCode').value = text; $('actOut').classList.remove('hide'); };
+  if (b.dataset.a === 'copy') { show(`Activation code · ${l.n}`, l.code); copy(l.code); }
+  if (b.dataset.a === 'revoke') {
+    if (!confirm(`Revoke license ${l.n}? A signed revocation code will be generated for the customer.`)) return;
+    l.status = 'revoked'; save('algLM.licenses', db);
+    const rc = await sign('ALG1R', { p: PRODUCT, n: l.n, a:'revoke', i: Math.floor(Date.now()/1000) });
+    show(`Revocation code for ${l.n} — paste it into the customer's Activate window`, rc); render();
+  }
+  if (b.dataset.a === 'move') {
+    const nh = prompt('New Hardware ID for the replacement device:'); if (!nh) return;
+    try {
+      const r = await issue(nh, l.o, l.t, l.e ? Math.max(1, Math.ceil((l.e - Date.now()/1000)/86400)) : 0);
+      l.status = 'revoked'; const db2 = load('algLM.licenses', []); const old = db2.find(x => x.n === l.n); if (old) old.status = 'revoked'; save('algLM.licenses', db2);
+      const rc = await sign('ALG1R', { p: PRODUCT, n: l.n, a:'revoke', i: Math.floor(Date.now()/1000) });
+      show(`New code for the new device (old license ${l.n} revoked). Revocation code for the OLD device:\n${rc}`, r.code); render();
+    } catch (er) { alert(er.message); }
+  }
+});
+$('btnVerify').onclick = async () => {
+  try {
+    const { ok, payload } = await verify($('vCode').value, 'ALG1');
+    $('vOut').innerHTML = `<div class="msg ${ok?'ok':'bad'}">${ok?'Signature VALID':'Signature INVALID'}</div><div class="kv" style="margin-top:10px"><b>License ID</b><span class="mono">${esc(payload.n)}</span><b>Hardware ID</b><span class="mono">${esc(payload.h)}</span><b>Type</b><span>${esc(payload.t)}</span><b>Owner</b><span>${esc(payload.o||'—')}</span><b>Issued</b><span>${fmt(payload.i)}</span><b>Expires</b><span>${fmt(payload.e)}</span></div>`;
+  } catch (e) { msg($('vOut'), esc(e.message), false); }
+};
+$('btnExport').onclick = () => { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(load('algLM.licenses',[]),null,2)],{type:'application/json'})); a.download='algammal-licenses.json'; a.click(); };
+$('btnImport').onclick = () => $('fileImport').click();
+$('fileImport').onchange = async (e) => { try { const arr = JSON.parse(await e.target.files[0].text()); const cur = load('algLM.licenses', []); const ids = new Set(cur.map(x=>x.n)); save('algLM.licenses', [...cur, ...arr.filter(x=>!ids.has(x.n))]); render(); } catch { alert('Invalid file'); } };
+
+// ---------- operators ----------
+$('btnAddOp').onclick = async () => {
+  if (session.role !== 'admin') return;
+  const name = $('opName').value.trim(), pw = $('opPass').value;
+  if (!name || pw.length < 8) return msg($('opMsg'), 'Name required and password must be at least 8 characters.', false);
+  const u = users(); if (u.some(x => x.name === name)) return msg($('opMsg'), 'Operator already exists.', false);
+  u.push({ name, role: $('opRole').value, vault: await sealVault(session.jwk, pw) }); save('algLM.users', u);
+  $('opName').value = ''; $('opPass').value = ''; msg($('opMsg'), `Operator "${esc(name)}" added.`, true); render();
+};
+$('btnChPass').onclick = async () => {
+  const pw = prompt('New password (min 8 characters):'); if (!pw || pw.length < 8) return msg($('opMsg'), 'Password too short.', false);
+  const u = users(); const me = u.find(x => x.name === session.name); me.vault = await sealVault(session.jwk, pw); save('algLM.users', u);
+  msg($('opMsg'), 'Password changed.', true);
+};
+</script>
+</body>
+</html>
