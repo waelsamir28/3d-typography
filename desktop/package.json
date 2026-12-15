@@ -28,14 +28,17 @@
       "target": [
         { "target": "nsis", "arch": ["x64"] },
         { "target": "portable", "arch": ["x64"] }
-      ],
-      "artifactName": "ALGAMMAL-3D-DESIGN-STUDIO-${version}-${target}.${ext}"
+      ]
     },
     "nsis": {
+      "artifactName": "ALGAMMAL-3D-DESIGN-STUDIO-${version}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "ALGAMMAL-3D-DESIGN-STUDIO-${version}-Portable.${ext}"
     }
   }
 }
