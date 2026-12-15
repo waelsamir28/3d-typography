@@ -3,11 +3,15 @@
   "version": "1.0.0",
   "description": "ALGAMMAL 3D DESIGN STUDIO — Professional 3D Typography & Graphic Design Engine",
   "author": "م / وائل الجمال",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com"
+  },
   "main": "main.cjs",
   "scripts": {
     "prepare-app": "node prepare.cjs",
     "start": "npm run prepare-app && electron .",
-    "dist": "npm run prepare-app && electron-builder --win nsis portable --x64"
+    "dist": "npm run prepare-app && electron-builder --win nsis portable --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -17,12 +21,21 @@
     "appId": "com.algammal.design3d.studio",
     "productName": "ALGAMMAL 3D DESIGN STUDIO",
     "copyright": "جميع الحقوق محفوظة 2026 - 2027",
+    "publish": null,
     "files": ["main.cjs", "preload.cjs", "app/**"],
     "directories": { "output": "release" },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "portable", "arch": ["x64"] }],
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
       "artifactName": "ALGAMMAL-3D-DESIGN-STUDIO-${version}-${target}.${ext}"
     },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true }
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }
