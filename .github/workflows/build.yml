@@ -1,0 +1,43 @@
+name: Build ALGAMMAL 3D DESIGN STUDIO (EXE)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Root Dependencies & Build Web App
+        run: |
+          npm install
+          npm run build
+
+      - name: Install Desktop Dependencies & Build Windows EXEs
+        working-directory: ./desktop
+        run: |
+          npm install
+          npm run dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Installer & Portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALGAMMAL-3D-DESIGN-STUDIO-Windows
+          path: |
+            desktop/release/*.exe
+          if-no-files-found: error
