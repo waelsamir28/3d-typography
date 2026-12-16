@@ -2,6 +2,7 @@
 import * as hb from 'harfbuzzjs';
 import * as THREE from 'three';
 import type { TextSettings } from './types';
+import { bidiRuns } from './bidi';
 
 const urls = import.meta.glob('/node_modules/@fontsource/*/files/*-{arabic,latin}-{400,700,900}-normal.woff', {
   query: '?url', import: 'default', eager: true,
@@ -125,18 +126,22 @@ async function makeFont(buf: Uint8Array, key: string): Promise<LoadedFont> {
   return { font, upem, key };
 }
 
+// HarfBuzz's wasm module cannot be entered from two async tasks at once — font creation is serialised through a queue
+let fontQueue: Promise<unknown> = Promise.resolve();
 function loadKey(key: string, url: string | undefined): Promise<LoadedFont | null> {
   if (ready.has(key)) return Promise.resolve(ready.get(key)!);
   if (pending.has(key)) return pending.get(key)!;
   if (!url) return Promise.resolve(null);
-  const p = (async () => {
+  const p = fontQueue.then(async () => {
+    if (ready.has(key)) return ready.get(key)!;
     try {
       const r = await fetch(url);
       const lf = await makeFont(new Uint8Array(await r.arrayBuffer()), key);
       ready.set(key, lf); fontsRevision++;
       return lf;
-    } catch (e) { console.warn('font load failed', key, e); return null; }
-  })();
+    } catch (e) { console.warn('font load failed', key, e); pending.delete(key); return null; }
+  });
+  fontQueue = p.catch(() => null);
   pending.set(key, p);
   return p;
 }
@@ -167,12 +172,18 @@ function pick(def: FontDef, ar: boolean, weight: number): LoadedFont | undefined
   if (def.custom) return ready.get('custom|' + def.id);
   const w = nearestWeight(def, weight);
   if (ar) return def.lang === 'ar' ? ready.get(fkey(def.pkg, 'arabic', w)) : ready.get(fkey('cairo-arabic', 'arabic', 700));
-  return ready.get(fkey(def.pkg, 'latin', w));
+  const lat = ready.get(fkey(def.pkg, 'latin', w));
+  // many display fonts exist only in a single subset — fall back to the Arabic face so Latin text still renders
+  if (lat) return lat;
+  return def.lang === 'ar' ? ready.get(fkey(def.pkg, 'arabic', w)) : ready.get(fkey('cairo-arabic', 'arabic', 700));
 }
 
+// Arabic fonts ship an arabic subset; the latin subset is optional (the Arabic face already covers Latin glyphs)
 export function fontsAvailable(fontId: string, weight: number): boolean {
   const def = findFont(fontId);
-  return !!pick(def, false, weight) && !!pick(def, true, weight);
+  if (def.custom) return !!ready.get('custom|' + def.id);
+  if (def.lang === 'ar') return !!pick(def, true, weight);
+  return !!pick(def, false, weight);
 }
 
 // ---------- glyph outlines ----------
@@ -195,19 +206,7 @@ function glyphCmds(lf: LoadedFont, gid: number): Cmd[] {
   return c;
 }
 
-const AR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 interface Run { ar: boolean; text: string }
-function splitRuns(line: string): Run[] {
-  const runs: Run[] = [];
-  let prev: boolean | null = null;
-  for (const ch of line) {
-    const ar: boolean = AR_RE.test(ch) ? true : /\s/.test(ch) ? (prev ?? false) : false;
-    if (runs.length && runs[runs.length - 1].ar === ar) runs[runs.length - 1].text += ch;
-    else runs.push({ ar, text: ch });
-    prev = ar;
-  }
-  return runs;
-}
 
 interface Placed { cmds: Cmd[]; ox: number; oy: number; s: number; rot: number; dy: number; cx: number; cy: number; ar: boolean }
 export interface LayoutResult { shapes: THREE.Shape[]; width: number; height: number; missing: boolean }
@@ -230,14 +229,15 @@ export function layoutText(ts: TextSettings): LayoutResult {
 
   lines.forEach((line, li) => {
     lineStart.push(placed.length);
-    const runs = splitRuns(line);
-    const firstStrong = [...line].find((c) => AR_RE.test(c) || /[A-Za-z]/.test(c));
-    const rtl = firstStrong ? AR_RE.test(firstStrong) : false;
-    const ordered = rtl ? [...runs].reverse() : runs;
+    // Full Unicode bidi (UAX #9 subset): every line becomes VISUAL runs — Arabic runs keep their
+    // natural RTL shaping order, Latin / digits in the middle of Arabic stay LTR, punctuation follows
+    // the direction of its neighbours. Glyphs are then laid out left → right in visual order.
+    const runs: Run[] = bidiRuns(line).runs.map((r) => ({ ar: r.rtl, text: r.text }));
     let pen = 0;
     const baseY = -li * ts.size * ts.lineHeight;
-    for (const run of ordered) {
-      const lf = pick(def, run.ar, ts.weight);
+    for (const run of runs) {
+      // fallback chain so a slow / unavailable subset never blanks the layer
+      const lf = pick(def, run.ar, ts.weight) ?? ready.get(fkey('cairo-arabic', 'arabic', 700)) ?? ready.get(fkey(def.lang === 'ar' ? def.pkg : 'cairo', def.lang === 'ar' ? 'arabic' : 'latin', nearestWeight(def, ts.weight)));
       if (!lf) { missing = true; continue; }
       const s = ts.size / lf.upem;
       const buf = new hb.Buffer();

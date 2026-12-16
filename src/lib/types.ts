@@ -15,6 +15,7 @@ export interface MatSettings {
   texture: TextureId; textureScale: number; textureStrength: number;
   customNormal: string | null;
   customAlbedo: string | null;
+  pbr: PbrId | null;              // real photo-scanned PBR texture set (albedo + normal + roughness)
   sheen: number; sheenColor: string; sheenRoughness: number; anisotropy: number; anisotropyRotation: number;
   specularTint: string; dispersion: number; tint: string; tintDistance: number; shine: number;
 }
@@ -25,6 +26,7 @@ export interface GeoSettings {
   edgeStyle: EdgeStyle; smooth: number; inflate: number;
   casing: boolean; casingThickness: number; casingColor: string; casingOpacity: number;
   taper: number; leanX: number; leanY: number; relief: number; reliefScale: number;
+  wrap: number;                   // 0 = flat, 0.25 = quarter cylinder, 0.5 = half, 1 = full 360° wrap around a product
 }
 
 export interface DeformSettings {
@@ -39,7 +41,10 @@ export interface TextSettings {
 }
 
 export type LayerKind = 'text' | 'object' | 'shape' | 'decoration' | 'light' | 'logo';
-export type ObjectType = 'sphere' | 'torus' | 'box' | 'knot' | 'icosa' | 'cone' | 'cylinder' | 'gem';
+export type ObjectType = 'sphere' | 'torus' | 'box' | 'knot' | 'icosa' | 'cone' | 'cylinder' | 'gem'
+  // product mockups
+  | 'jar' | 'bottle' | 'cup' | 'can' | 'tube' | 'carton' | 'pill' | 'podium';
+export type PbrId = 'wood-floor' | 'brick-wall' | 'damask' | 'paisley' | 'carbon' | 'ice';
 export type ShapeType = 'rect' | 'rounded' | 'circle' | 'star' | 'heart' | 'hexagon' | 'badge' | 'diamond';
 export type DecoType = 'sparkles' | 'stars' | 'bokeh' | 'dust';
 
@@ -59,6 +64,7 @@ export interface Layer {
   pos: Vec3; rot: Vec3; scale: Vec3;
   text: TextSettings; geo: GeoSettings; deform: DeformSettings; mat: MatSettings;
   objectType: ObjectType; shapeType: ShapeType; deco: DecoSettings; light: LightLayerSettings; logo: LogoSettings;
+  iconId: string | null;          // shape layers can be a ready-made vector icon
   styleId?: string;
 }
 
@@ -83,9 +89,9 @@ export interface SceneSettings {
   lightsOn: boolean;
   lights: { key: LightDef; fill: LightDef; rim: LightDef; back: LightDef; top: LightDef; bounce: LightDef };
   envRotation: number; envBlur: number; tone: ToneId;
-  shadow: { on: boolean; opacity: number; softness: number; contact: boolean; contactOpacity: number; color: string };
+  shadow: { on: boolean; opacity: number; softness: number; contact: boolean; contactOpacity: number; color: string; quality: 'std' | 'high' };
   fx: {
-    bloom: BloomDef; neon: BloomDef; ao: { on: boolean; intensity: number };
+    bloom: BloomDef; neon: BloomDef; ao: { on: boolean; intensity: number; radius: number; samples: number };
     lensGlow: { on: boolean; intensity: number; color: string };
     sweep: { on: boolean; speed: number; intensity: number; color: string; pos: number };
     highlights: number;
@@ -125,7 +131,7 @@ export const defaultMat = (): MatSettings => ({
   reflection: 1.6, opacity: 1, transmission: 0, ior: 1.5, thickness: 0.6,
   specular: 1, iridescence: 0,
   emissive: '#000000', emissiveIntensity: 0, sideGlow: 0.5,
-  texture: 'none', textureScale: 1, textureStrength: 0.6, customNormal: null, customAlbedo: null,
+  texture: 'none', textureScale: 1, textureStrength: 0.6, customNormal: null, customAlbedo: null, pbr: null,
   sheen: 0, sheenColor: '#ffffff', sheenRoughness: 0.5, anisotropy: 0, anisotropyRotation: 0,
   specularTint: '#ffffff', dispersion: 0, tint: '#ffffff', tintDistance: 0, shine: 0,
 });
@@ -133,7 +139,7 @@ export const defaultGeo = (): GeoSettings => ({
   depth: 0.5, bevelDepth: 0.09, bevelSize: 0.06, bevelSegments: 8, curveSegments: 10,
   edgeStyle: 'round', smooth: 50, inflate: 0,
   casing: false, casingThickness: 0.03, casingColor: '#bfe8ff', casingOpacity: 0.35,
-  taper: 0, leanX: 0, leanY: 0, relief: 0, reliefScale: 1,
+  taper: 0, leanX: 0, leanY: 0, relief: 0, reliefScale: 1, wrap: 0,
 });
 export const defaultDeform = (): DeformSettings => ({
   bend: 0, skew: 0, wave: 0, waveFreq: 1.2, twist: 0, flag: 0, bulge: 0, perspective: 0,
@@ -155,7 +161,7 @@ export function newLayer(kind: LayerKind, over: DeepPartial<Layer> = {}): Layer 
     objectType: 'sphere', shapeType: 'rounded',
     deco: { type: 'sparkles', count: 40, spread: 6, size: 0.35, color: '#fff2b8', seed: 7 },
     light: { type: 'point', color: '#ffd9a0', intensity: 60 },
-    logo: defaultLogo(),
+    logo: defaultLogo(), iconId: null,
   };
   return merge(base, over as unknown) as Layer;
 }
@@ -179,11 +185,11 @@ export const defaultScene = (): SceneSettings => ({
     bounce: L(false, 0.9, '#ffd9a0', [0, -6, 7]),
   },
   envRotation: 0, envBlur: 0, tone: 'neutral',
-  shadow: { on: true, opacity: 0.6, softness: 4, contact: true, contactOpacity: 0.5, color: '#000000' },
+  shadow: { on: true, opacity: 0.6, softness: 4, contact: true, contactOpacity: 0.5, color: '#000000', quality: 'std' },
   fx: {
     bloom: { on: true, strength: 0.22, radius: 0.5, threshold: 0.88 },
     neon: { on: false, strength: 0.5, radius: 0.8, threshold: 0.88 },
-    ao: { on: false, intensity: 1 },
+    ao: { on: false, intensity: 1, radius: 0.45, samples: 16 },
     lensGlow: { on: false, intensity: 0.6, color: '#ffe9b5' },
     sweep: { on: false, speed: 0.35, intensity: 40, color: '#fff4dd', pos: 0.5 },
     highlights: 1,

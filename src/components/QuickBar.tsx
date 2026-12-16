@@ -1,7 +1,11 @@
 // Quick action bar — one-click lighting, 3D relief/extrusion, material presets, background, logo import and more
 import { useRef, useState, type ReactNode } from 'react';
-import { Aperture, Boxes, ChevronDown, Dock, Flame, ImagePlus, Layers3, Lightbulb, Moon, Palette, Plus, Snowflake, Sparkles, Sun, SunDim, Upload, Wand2, X, Zap } from 'lucide-react';
+import { Aperture, Boxes, Package, ChevronDown, Dock, Flame, ImagePlus, Layers3, Lightbulb, Moon, Palette, Plus, Snowflake, Sparkles, Sun, SunDim, Upload, Wand2, X, Zap } from 'lucide-react';
 import { useStore } from '@/lib/store';
+import { primitiveRadius } from '@/lib/geometry';
+import { layoutText } from '@/lib/fonts';
+
+const PRODUCT_MID: Record<string, number> = { jar: 0.41, bottle: 0.86, cup: 0.56, can: 0.56, tube: 0.8, carton: 0.7, pill: 0.31, podium: 0.17 };
 import { MATERIALS, TEMPLATES } from '@/lib/presets';
 import { importLogoFile, readFileAsDataURL } from '@/lib/actions';
 import type { Layer } from '@/lib/types';
@@ -59,7 +63,8 @@ const GEOS: { id: string; label: string; icon: ReactNode; patch: GeoPatch }[] = 
   { id: 'casing', label: 'Glass casing', icon: <Layers3 size={13} />, patch: { casing: true, casingThickness: 0.035, casingOpacity: 0.3, casingColor: '#bfe9ff' } },
   { id: 'taper', label: '3D taper', icon: <Dock size={13} />, patch: { taper: 0.45, depth: 0.8 } },
   { id: 'lean', label: 'Long shadow', icon: <Dock size={13} />, patch: { leanX: 0.5, leanY: -0.35, depth: 0.9, edgeStyle: 'sharp' } },
-  { id: 'reset', label: 'Reset 3D', icon: <X size={13} />, patch: { depth: 0.5, bevelDepth: 0.09, bevelSize: 0.06, bevelSegments: 8, smooth: 50, inflate: 0, edgeStyle: 'round', relief: 0, taper: 0, leanX: 0, leanY: 0, casing: false } },
+  { id: 'wrap', label: 'Wrap 360° label', icon: <Dock size={13} />, patch: { wrap: 1, depth: 0.28, bevelDepth: 0.05, bevelSize: 0.04 } },
+  { id: 'reset', label: 'Reset 3D', icon: <X size={13} />, patch: { depth: 0.5, bevelDepth: 0.09, bevelSize: 0.06, bevelSegments: 8, smooth: 50, inflate: 0, edgeStyle: 'round', relief: 0, taper: 0, leanX: 0, leanY: 0, casing: false, wrap: 0 } },
 ];
 
 function ReliefMenu({ onClose }: { onClose: () => void }) {
@@ -187,6 +192,55 @@ export function QuickBar() {
   const t = s.targetLayer();
   const toggle = (k: 'light' | 'geo' | 'mat' | 'bg') => setOpen(open === k ? 'none' : k);
   const addLogo = async (f: File) => { try { await importLogoFile(f); } catch (e) { s.notify('Logo import failed: ' + String((e as Error).message ?? e), 'err'); } };
+  const productMockup = () => {
+    const PRODS = ['jar', 'bottle', 'can', 'cup', 'tube', 'carton'] as const;
+    const kind = PRODS[Math.floor(Math.random() * PRODS.length)];
+    const txt0 = s.targetLayer();
+    const txt = txt0 && txt0.kind === 'text' ? txt0 : s.project.layers.find((l) => l.kind === 'text');
+    s.addLayer('object', {
+      objectType: kind, pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1],
+      mat: { faceColor: '#f4f5f7', sideColor: '#d6d9de', rimColor: '#ffffff', metalness: 0.05, roughness: 0.3, clearcoat: 0.55, texture: 'none', gradientOn: false, pbr: null } as never,
+    });
+    let st = useStore.getState(); const obj = st.project.layers.at(-1)!;
+    if (!txt) { st.notify('Product added — select a text layer to use as its label', 'ok'); return; }
+    const label = txt.text.text.replace(/\n/g, ' ');
+    const size0 = txt.text.size;
+    // measure the REAL glyph width (falls back to a character-count estimate if the font is still loading)
+    let W = 0;
+    try { const lt = layoutText({ ...txt.text, text: label }); if (lt.shapes.length) W = lt.width; } catch { W = 0; }
+    if (!(W > 0.05)) W = Math.max(0.5, label.length * size0 * 0.52);
+    const BOX: Record<string, { w: number; d: number; mid: number }> = { carton: { w: 1.1, d: 0.7, mid: 0.7 }, pill: { w: 1.5, d: 0.36, mid: 0.31 } };
+    const box = BOX[kind];
+    let k = 1, size = size0, y = 0, z = 0, wrap = 1;
+    if (box) {
+      // flat-faced packaging: the label sits on the front face (no cylindrical wrap)
+      wrap = 0;
+      k = Math.max(1, Math.min(1.9, W / (box.w * 0.95)));
+      size = Math.max(size0 * 0.42, Math.min(size0 * 1.35, size0 * (box.w * 0.97 * k) / W));
+      y = box.mid * k; z = (box.d / 2) * k + 0.07;
+    } else {
+      const R0 = primitiveRadius(kind);
+      const mid = PRODUCT_MID[kind] ?? 0.5;
+      // 1) pick how much to enlarge the product so the label fits nicely
+      const circ0 = Math.PI * 2 * R0;
+      k = Math.max(1, Math.min(2.4, W / (circ0 * 0.95)));
+      // 2) then scale the type so its width equals one full turn of the product wall — the label wraps tightly with no gap
+      // 3) leave a ~3.5% margin so the label sits just proud of the wall (embossed look) instead of sinking into it
+      const circ = circ0 * k * 1.035;
+      size = Math.max(size0 * 0.42, Math.min(size0 * 1.35, size0 * circ / W));
+      y = mid * k;
+    }
+    st.updateLayer(obj.id, { scale: [k, k, k] }, 'mock');
+    st = useStore.getState();
+    st.updateLayer(txt.id, {
+      pos: [0, y, z],
+      geo: { wrap, depth: 0.12, bevelDepth: 0.028, bevelSize: 0.022, bevelSegments: 5 },
+      deform: { bend: 0, wave: 0, twist: 0, flag: 0, bulge: 0, perspective: 0, skew: 0 },
+      text: { text: label, size },
+    }, 'mock');
+    st.select(txt.id);
+    st.notify(`Product mockup: ${kind} + label — drag the orbit to see it from the side`, 'ok');
+  };
   const rand = () => {
     const tpl = TEMPLATES[Math.floor(Math.random() * TEMPLATES.length)];
     s.applyStyle(tpl, true);
@@ -202,6 +256,7 @@ export function QuickBar() {
         <span className="w-px h-5 bg-line shrink-0" />
         <input ref={logoFile} type="file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) await addLogo(f); e.target.value = ''; }} />
         <QB icon={<Plus size={13} />} label="Add Logo (transparent → 3D)" title="Import a transparent PNG/SVG logo as an editable 3D object" onClick={() => logoFile.current?.click()} />
+        <QB icon={<Package size={13} />} label="Product mockup" title="Add a product (jar / bottle / can / cup) and wrap the selected text around it as its label" onClick={productMockup} />
         <QB icon={<Wand2 size={13} />} label="Surprise" title="Apply a random template + scene" onClick={rand} />
         {t && <span className="hidden xl:flex items-center gap-1 px-1.5 text-[9.5px] text-dim shrink-0"><ChevronDown size={10} className="-rotate-90" />target: <b className="text-fg/80 font-medium truncate max-w-[90px]">{t.name}</b></span>}
       </div>

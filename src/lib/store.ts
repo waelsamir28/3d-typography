@@ -5,6 +5,8 @@ import { applyMaterialDef, applyStyleToLayer, makeDefaultProject, type MaterialD
 import type { Tool } from './engine';
 import type { LicenseStatus } from './license';
 import type { BgDef } from './backgrounds';
+import type { PluginEffect, PluginPack } from './plugins';
+import { installPlugin, uninstallPlugin } from './plugins';
 
 export type ThemeId = 'midnight' | 'titanium' | 'royal' | 'arctic' | 'cyber' | 'graphite';
 export const THEMES: { id: ThemeId; num: string; name: string; sw: [string, string, string] }[] = [
@@ -17,7 +19,7 @@ export const THEMES: { id: ThemeId; num: string; name: string; sw: [string, stri
 ];
 
 export type SysId = 'sys:lighting' | 'sys:shadow' | 'sys:background';
-export type Modal = 'none' | 'activate' | 'export' | 'projects' | 'themes' | 'about';
+export type Modal = 'none' | 'activate' | 'export' | 'projects' | 'themes' | 'about' | 'plugins';
 export interface Toast { id: number; text: string; kind: 'ok' | 'err' | 'info' }
 
 const MAX_HISTORY = 80;
@@ -59,6 +61,10 @@ interface Store {
   setTool: (t: Tool) => void; setGrid: (v: boolean) => void; setAutoRotate: (v: boolean) => void;
   setModal: (m: Modal) => void; notify: (text: string, kind?: Toast['kind']) => void;
   setLicense: (l: LicenseStatus) => void; setStats: (s: Store['stats']) => void;
+  pluginTick: number; bumpPlugins: () => void;
+  installPluginPack: (pack: PluginPack) => import('./plugins').InstalledPlugin;
+  removePluginPack: (id: string) => void;
+  applyPluginEffect: (eff: PluginEffect) => void;
   setThumb: (id: string, url: string) => void; setReady: () => void; markSaved: () => void; bumpFonts: () => void;
 }
 
@@ -162,6 +168,21 @@ export const useStore = create<Store>((set, get) => ({
     get().notify(`Material "${name}" created from image${t ? ' and applied' : ''}`, 'ok');
   },
   deleteUserMaterial: (id) => { const list = get().userMaterials.filter((m) => m.id !== id); save('alg.userMaterials', list); set({ userMaterials: list }); },
+  installPluginPack: (pack) => {
+    const p = installPlugin(pack);
+    const mats: MaterialDef[] = (p.materials ?? []).map((m, i) => ({ id: `plug-${p.id}-${i}`, name: `${m.name} · ${p.name}`, mat: m.mat }));
+    const list = [...get().userMaterials.filter((x) => !x.id.startsWith(`plug-${p.id}-`)), ...mats]; save('alg.userMaterials', list); set({ userMaterials: list });
+    get().bumpPlugins(); get().notify(`تم تثبيت الإضافة "${p.name}" — ${p.count.materials} materials · ${p.count.icons} icons · ${p.count.effects} effects`, 'ok');
+    return p;
+  },
+  removePluginPack: (id) => {
+    uninstallPlugin(id);
+    const list = get().userMaterials.filter((x) => !x.id.startsWith(`plug-${id}-`)); save('alg.userMaterials', list); set({ userMaterials: list });
+    get().bumpPlugins(); get().notify('تم حذف الإضافة — Plugin removed', 'ok');
+  },
+  applyPluginEffect: (eff) => {
+    get().updateScene(eff.scene as DeepPartial<SceneSettings>, 'plugfx'); get().notify(`تم تطبيق التأثير "${eff.name}"`, 'ok');
+  },
   saveFavScene: (name) => {
     const sc = clone(get().project.scene); sc.name = name;
     const list = [...get().favScenes, { id: 'fav-' + uid(), name, scene: sc as unknown as DeepPartial<SceneSettings> }];
@@ -176,6 +197,7 @@ export const useStore = create<Store>((set, get) => ({
   setModal: (modal) => set({ modal }),
   notify: (text, kind = 'info') => { const id = Date.now(); set({ toast: { id, text, kind } }); setTimeout(() => { if (get().toast?.id === id) set({ toast: null }); }, 3200); },
   setLicense: (license) => set({ license }), setStats: (stats) => set({ stats }),
+  pluginTick: 0, bumpPlugins: () => set((st) => ({ pluginTick: st.pluginTick + 1 })),
   setThumb: (id, url) => set((s) => ({ thumbs: { ...s.thumbs, [id]: url } })),
   setReady: () => set({ ready: true }), markSaved: () => set({ saved: true }), bumpFonts: () => set((s) => ({ fontTick: s.fontTick + 1 })),
 }));

@@ -8,6 +8,7 @@ import { drawBackground } from './textures';
 import type { ProjectData } from './types';
 import { defaultCamera, defaultScene, merge, newLayer } from './types';
 import { loadStatus } from './license';
+import { bootPlugins } from './plugins';
 import logoUrl from '@/assets/logo.png';
 import { loadLogoImage, logoTextureAsync } from './logo';
 import { useStore } from './store';
@@ -130,6 +131,7 @@ export async function bootstrap(onProgress: (pct: number, label: string) => void
     marbleTexture(); concreteTexture(); report(48, 'Loading Materials & Presets'); await tick();
 
     report(100, 'Preparing Workspace');
+    bootPlugins();
     useStore.getState().setLicense(await loadStatus());
     // real 3D-rendered thumbnails are generated progressively in the background so start-up stays instant
     setTimeout(() => { startThumbs(); }, 60);

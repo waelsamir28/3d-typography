@@ -13,6 +13,8 @@ import { buildExtruded, deformPoint, hasDeform, makeCasing, makePrimitive, makeS
 import { getLogoImage, isLogoReady, logoAspect, logoShapes, logoTextureAsync, texCacheGet } from './logo';
 import { ensureFont, findFont, fontsAvailable, fontsRevision, layoutText, nearestWeight } from './fonts';
 import { concreteTexture, drawBackground, fadeTexture, getCustomAlbedo, getCustomNormal, getPattern, glowTexture, gradientTexture, marbleTexture, starTexture } from './textures';
+import { ensurePbr, pbrDef, pbrMaps } from './pbr';
+import { iconShapes } from './icons';
 
 export type Tool = 'orbit' | 'move';
 export interface EngineEvents {
@@ -258,6 +260,16 @@ export class Engine {
       l.position.fromArray(L.pos); l.target.position.set(0, 0, 0);
     });
     this.lights.key.castShadow = s.shadow.on; this.lights.key.shadow.radius = Math.max(1, s.shadow.softness * 1.4);
+    const hi = s.shadow.quality === 'high';
+    if (this.shadowHi !== hi) {
+      this.shadowHi = hi;
+      for (const l of [this.lights.key, this.lights.contact]) {
+        l.shadow.mapSize.set(hi ? 4096 : 2048, hi ? 4096 : 2048);
+        l.shadow.blurSamples = hi ? 32 : 20;
+        l.shadow.map?.dispose(); l.shadow.map = null;
+      }
+      this.dirty = true;
+    }
     const c = this.lights.contact; c.intensity = 0; c.castShadow = s.shadow.on && s.shadow.contact; c.position.set(0, 20, 0.001); c.shadow.radius = 2.5;
     this.hemi.intensity = s.ambient; this.hemi.color.set(s.bg.color).lerp(new THREE.Color('#ffffff'), 0.5); this.hemi.groundColor.set(s.bg.color2);
   }
@@ -283,6 +295,17 @@ export class Engine {
       p.bloom.enabled = f.bloom.on && allowGlow; p.bloom.strength = f.bloom.strength; p.bloom.radius = f.bloom.radius; p.bloom.threshold = f.bloom.threshold;
       p.neon.enabled = f.neon.on && allowGlow; p.neon.strength = f.neon.strength; p.neon.radius = f.neon.radius; p.neon.threshold = f.neon.threshold;
       p.ao.enabled = f.ao.on; p.ao.blendIntensity = f.ao.intensity;
+      const aok = `${f.ao.radius ?? 0.45}|${f.ao.samples ?? 16}`;
+      if (this.sig.aoq !== aok) {
+        this.sig.aoq = aok;
+        const r0 = f.ao.radius ?? 0.45, smp = Math.max(4, Math.min(32, Math.round(f.ao.samples ?? 16)));
+        type AOP = { updateGtaoMaterial?: (o: Record<string, number>) => void; updatePdMaterial?: (o: Record<string, number>) => void; gtaoMaterial?: { defines: Record<string, number>; needsUpdate: boolean }; pdMaterial?: { defines: Record<string, number>; needsUpdate: boolean } };
+        const ao = p.ao as unknown as AOP;
+        ao.updateGtaoMaterial?.({ radius: r0, samples: smp, distanceExponent: 1.4, thickness: 1.2, scale: 1.15 });
+        ao.updatePdMaterial?.({ samples: smp });
+        if (ao.gtaoMaterial) ao.gtaoMaterial.needsUpdate = true;
+        if (ao.pdMaterial) ao.pdMaterial.needsUpdate = true;
+      }
       const fu = p.finish.uniforms; fu.vig.value = f.vignette?.on ? f.vignette.strength : 0; fu.grain.value = f.grain?.on ? f.grain.strength * 0.12 : 0; fu.aber.value = f.aberration?.on ? f.aberration.strength * 0.02 : 0;
       p.finish.enabled = !!(f.vignette?.on || f.grain?.on || f.aberration?.on);
     }
@@ -434,7 +457,7 @@ export class Engine {
   private geoSig(l: Layer): string {
     switch (l.kind) {
       case 'text': { const d = findFont(l.text.fontId); return JSON.stringify([l.text, nearestWeight(d, l.text.weight), l.geo, l.deform, fontsRevision]); }
-      case 'shape': return JSON.stringify([l.shapeType, l.geo, l.deform]);
+      case 'shape': return JSON.stringify([l.iconId ?? l.shapeType, l.geo, l.deform]);
       case 'logo': return JSON.stringify([l.logo.src?.length ?? 0, l.logo.mode, l.logo.threshold, l.logo.detail, l.logo.simplify, l.logo.smooth, l.logo.bgKey, l.geo, l.deform, l.text.size]);
       case 'object': return l.objectType;
       case 'decoration': return JSON.stringify(l.deco);
@@ -457,7 +480,8 @@ export class Engine {
             return;
           }
           shapes = layoutText(l.text).shapes; size = l.text.size;
-        } else shapes = makeShapes(l.shapeType);
+        } else shapes = l.iconId ? iconShapes(l.iconId) : makeShapes(l.shapeType);
+        if (l.kind === 'shape' && !shapes.length) return;
         if (!shapes.length) return;
         const b = buildExtruded(shapes, l.geo, l.deform, size);
         lo.built = b;
@@ -547,9 +571,10 @@ export class Engine {
   private updateObj(lo: LayerObj, l: Layer, idx: number) {
     lo.kind = l.kind;
     const gs = this.geoSig(l);
+    if (lo.pending && l.kind === 'text' && !fontsAvailable(l.text.fontId, l.text.weight)) void ensureFont(l.text.fontId, l.text.weight); // nudge a stalled font fetch
     if (gs !== lo.geoSig || (lo.pending && (l.kind === 'logo' ? isLogoReady(l.logo) : fontsAvailable(l.text.fontId, l.text.weight)))) { lo.geoSig = gs; this.rebuildGeometry(lo, l); this.setEnv(lo); }
     const s = this.project!.scene;
-    const ms = JSON.stringify([l.mat, l.opacity, s.envIntensity, l.geo.casing, l.geo.casingColor, l.geo.casingOpacity, l.kind === 'logo' ? [srcTail(l.logo.src), l.logo.mode, l.logo.artFace] : 0]);
+    const ms = JSON.stringify([l.mat, l.opacity, s.envIntensity, l.geo.casing, l.geo.casingColor, l.geo.casingOpacity, l.kind === 'logo' ? [srcTail(l.logo.src), l.logo.mode, l.logo.artFace] : 0, l.kind === 'shape' ? l.iconId : 0]);
     if (ms !== lo.matSig) { lo.matSig = ms; this.applyMaterials(lo, l, s); if (l.kind === 'logo') this.applyLogoArt(lo, l, s); }
     if (l.kind === 'light' && lo.extra) { const li = lo.extra as THREE.PointLight; li.color.set(l.light.color); li.intensity = l.light.intensity * l.opacity; }
     if (l.kind === 'decoration' && lo.extra) lo.extra.traverse((o) => { const sp = o as THREE.Sprite; if (sp.isSprite) { sp.material.color.set(l.deco.color); } });
@@ -571,8 +596,20 @@ export class Engine {
     const rep = Math.max(0.05, m.textureScale) * 2;
     lo.normalTex?.repeat.set(rep, rep); lo.roughTex?.repeat.set(rep, rep);
     const gradMap = m.gradientOn ? gradientTexture(m.gradient, m.gradientAngle) : null;
-    const albedo = m.customAlbedo ? getCustomAlbedo(m.customAlbedo, () => { this.dirty = true; }).clone() : null;
-    if (albedo) { albedo.channel = 0; albedo.wrapS = albedo.wrapT = THREE.RepeatWrapping; albedo.needsUpdate = true; albedo.repeat.set(rep, rep); }
+    let albedo = m.customAlbedo ? getCustomAlbedo(m.customAlbedo, () => { this.dirty = true; }).clone() : null;
+    // real photo-scanned PBR sets: albedo + normal + roughness replace the procedural maps
+    const pbrId = m.pbr ?? null;
+    if (pbrId) ensurePbr(pbrId, () => { this.dirty = true; });
+    const pm = pbrMaps(pbrId);
+    if (pbrId && !pm) { lo.normalTex = lo.roughTex = undefined; albedo = null; }
+    if (pm && pbrId) {
+      const def = pbrDef(pbrId)!;
+      const r2 = rep * (def.repeat || 1) * 0.5;
+      if (pm.albedo) { albedo = pm.albedo.clone(); albedo.needsUpdate = true; }
+      if (pm.normal) { lo.normalTex = pm.normal.clone(); lo.normalTex.channel = 1; lo.normalTex.needsUpdate = true; lo.normalTex.repeat.set(r2, r2); }
+      if (pm.rough) { lo.roughTex = pm.rough.clone(); lo.roughTex.channel = 1; lo.roughTex.needsUpdate = true; lo.roughTex.repeat.set(r2, r2); }
+    }
+    if (albedo) { const ar = pm && pbrId ? rep * (pbrDef(pbrId)!.repeat || 1) * 0.5 : rep; albedo.channel = 0; albedo.wrapS = albedo.wrapT = THREE.RepeatWrapping; albedo.needsUpdate = true; albedo.repeat.set(ar, ar); }
     const cols = [m.faceColor, m.sideColor, m.rimColor];
     lo.mats.forEach((mt, i) => {
       mt.color.set(albedo ? '#ffffff' : m.gradientOn && i !== 1 ? '#ffffff' : cols[i]);
@@ -679,6 +716,7 @@ export class Engine {
     if (this.usePost() && this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   }
   private keepRotation = false;
+  private shadowHi = false;
   private loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
@@ -766,6 +804,68 @@ export class Engine {
     }
     ctxA.putImageData(a, 0, 0);
     return A;
+  }
+
+  // ---------- staged (async) export: yields to the UI between passes so a progress bar / cancel button stays live ----------
+  async renderCanvasStaged(w: number, h: number, transparent: boolean, only?: string, stage?: (pct: number, label: string) => Promise<void>): Promise<HTMLCanvasElement> {
+    const lim = this.maxSize(); w = Math.min(w, lim); h = Math.min(h, lim);
+    await stage?.(6, 'Preparing render target…');
+    const saved = this.beginExport(w, h, transparent);
+    try {
+      if (transparent) { const c = await this.captureTransparentStaged(only, stage); this.checkGL(); return c; }
+      await stage?.(30, 'Rendering 3D frame…');
+      this.keepRotation = true;
+      if (this.scene.background === null) { this.scene.background = new THREE.Color('#0d0d12'); this.renderer.setClearColor(0x0d0d12, 1); }
+      this.renderNow(); this.keepRotation = false; this.checkGL();
+      await stage?.(88, 'Copying pixels…');
+      return this.copyCanvas();
+    } finally { this.endExport(saved); }
+  }
+  async captureTransparentStaged(only?: string, stage?: (pct: number, label: string) => Promise<void>): Promise<HTMLCanvasElement> {
+    const hidden: THREE.Object3D[] = [];
+    if (only) for (const [id, lo] of this.objs) if (id !== only && lo.group.visible) { lo.group.visible = false; hidden.push(lo.group); }
+    this.decor.visible = false; this.mirror.visible = false;
+    const bgPrev = this.scene.background;
+    this.scene.background = new THREE.Color(0x000000); this.renderer.setClearColor(0x000000, 1);
+    this.keepRotation = true;
+    const fin = this.composer ? this.passes.finish : null; const finWas = fin ? fin.enabled : false; if (fin) fin.enabled = false;
+    await stage?.(24, 'Pass 1/2 · lighting & glow…');
+    if (this.usePost() && this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+    if (fin) fin.enabled = finWas;
+    const A = this.copyCanvas();
+    await stage?.(58, 'Pass 2/2 · alpha matte…');
+    this.scene.background = null; this.renderer.setClearColor(0x000000, 0);
+    this.renderer.render(this.scene, this.camera);
+    const B = this.copyCanvas();
+    this.scene.background = bgPrev; this.keepRotation = false;
+    hidden.forEach((g) => { g.visible = true; }); this.decor.visible = true;
+    await stage?.(80, 'Un-premultiplying true alpha…');
+    const ctxA = A.getContext('2d')!, ctxB = B.getContext('2d')!;
+    const a = ctxA.getImageData(0, 0, this.w, this.h), b = ctxB.getImageData(0, 0, this.w, this.h);
+    const ad = a.data, bd = b.data;
+    for (let i = 0; i < ad.length; i += 4) {
+      const m = Math.max(ad[i], ad[i + 1], ad[i + 2]) / 255; const alpha = Math.max(bd[i + 3] / 255, m);
+      if (alpha <= 0.0005) { ad[i] = ad[i + 1] = ad[i + 2] = ad[i + 3] = 0; continue; }
+      ad[i] = Math.min(255, ad[i] / alpha); ad[i + 1] = Math.min(255, ad[i + 1] / alpha); ad[i + 2] = Math.min(255, ad[i + 2] / alpha); ad[i + 3] = alpha * 255;
+    }
+    ctxA.putImageData(a, 0, 0);
+    return A;
+  }
+  async turntableStaged(frames: number, cell: number, stage?: (pct: number, label: string) => Promise<void>): Promise<HTMLCanvasElement> {
+    const cols = Math.ceil(Math.sqrt(frames)), rows = Math.ceil(frames / cols);
+    const out = document.createElement('canvas'); out.width = cols * cell; out.height = rows * cell;
+    const ctx = out.getContext('2d')!;
+    const saved = this.beginExport(cell, cell, true);
+    const rot0 = this.world.rotation.y;
+    try {
+      for (let i = 0; i < frames; i++) {
+        this.world.rotation.y = (i / frames) * Math.PI * 2;
+        await stage?.(8 + (i / frames) * 86, `Rendering turntable frame ${i + 1}/${frames}…`);
+        const f = await this.captureTransparentStaged();
+        ctx.drawImage(f, (i % cols) * cell, Math.floor(i / cols) * cell);
+      }
+    } finally { this.world.rotation.y = rot0; this.endExport(saved); }
+    return out;
   }
 
   renderCanvas(w: number, h: number, transparent: boolean, only?: string): HTMLCanvasElement {

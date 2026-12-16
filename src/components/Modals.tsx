@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Download, FolderOpen, KeyRound, Loader2, Save, ShieldCheck, Trash2, Upload, History, FileLock2 } from 'lucide-react';
+import { CheckCircle2, Copy, Download, FolderOpen, KeyRound, Loader2, PackageOpen, Puzzle, Save, ScrollText, ShieldCheck, Trash2, Upload, History, FileLock2 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { engine } from '@/lib/bootstrap';
-import { APP_NAME, APP_VERSION, DEV_CREDIT, SUCCESS_MESSAGE, activate, deactivate, getDevice, loadStatus, type DeviceInfo } from '@/lib/license';
+import { APP_NAME, APP_VERSION, DEV_CREDIT, SUCCESS_MESSAGE, TRIAL_DAYS, activate, deactivate, getDevice, isFullAccess, loadStatus, type DeviceInfo } from '@/lib/license';
 import { runExport, resolveSize, type ExportFormat, type ExportOpts, type SizeId } from '@/lib/exporters';
 import { download, deleteLocal, listBackups, listLocal, type ProjectRecord } from '@/lib/storage';
 import { openFromText, openLocal, restoreBackup, saveToFile, saveToLibrary } from '@/lib/actions';
 import { Btn, Credits, Modal, Select, Slider, Toggle, Segmented } from './ui';
 import { cn } from '@/utils/cn';
+import { bootPlugins, listPlugins, parsePlugin, pluginJSON, samplePlugin, type InstalledPlugin } from '@/lib/plugins';
 
 export function Modals() {
   const m = useStore((s) => s.modal); const close = () => useStore.getState().setModal('none');
   if (m === 'activate') return <ActivateModal onClose={close} />;
   if (m === 'export') return <ExportModal onClose={close} />;
   if (m === 'projects') return <ProjectsModal onClose={close} />;
+  if (m === 'plugins') return <PluginsModal onClose={close} />;
   return null;
 }
 
@@ -29,7 +31,7 @@ function ActivateModal({ onClose }: { onClose: () => void }) {
     if (st.state === 'valid') { setDone(true); setCode(''); } else if (st.state === 'none') setErr('تم تطبيق كود إلغاء الترخيص — Revocation applied'); else setErr(st.message);
   };
   const copy = async () => { if (!dev) return; try { await navigator.clipboard.writeText(dev.id); } catch { const t = document.createElement('textarea'); t.value = dev.id; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } setCopied(true); setTimeout(() => setCopied(false), 1500); };
-  const badge = lic.state === 'valid' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-600/50' : lic.state === 'none' ? 'bg-amber-500/10 text-amber-300 border-amber-600/50' : 'bg-red-500/10 text-red-300 border-red-700/50';
+  const badge = lic.state === 'valid' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-600/50' : lic.state === 'trial' ? 'bg-sky-500/10 text-sky-300 border-sky-700/50' : lic.state === 'none' ? 'bg-amber-500/10 text-amber-300 border-amber-600/50' : 'bg-red-500/10 text-red-300 border-red-700/50';
   return (
     <Modal title={<span className="flex items-center gap-2"><KeyRound size={15} />تفعيل البرنامج – Activate</span>} onClose={onClose} width={540} footer={<Credits />}>
       {done ? (
@@ -62,6 +64,7 @@ function ActivateModal({ onClose }: { onClose: () => void }) {
             <Btn variant="solid" className="flex-1" onClick={run} disabled={busy || code.trim().length < 20}>{busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}تفعيل · Activate</Btn>
             {lic.state === 'valid' && <Btn variant="outline" onClick={async () => { deactivate(); s.setLicense(await loadStatus()); }}>Remove license</Btn>}
           </div>
+          {lic.state === 'trial' && <div dir="auto" className="mt-2 text-[11px] text-sky-300/90 leading-relaxed">نسخة تجريبية كاملة المزايا — متبقي {lic.trialDaysLeft} يوم من {TRIAL_DAYS}. بعد انتهائها تُقفل مزايا التصدير الكبير حتى التفعيل. / Full-feature trial — {lic.trialDaysLeft} of {TRIAL_DAYS} days left.</div>}
           <ol dir="auto" className="mt-4 text-[10.5px] text-dim space-y-0.5 list-decimal pl-4 leading-relaxed">
             <li>انسخ كود الجهاز (Hardware ID) وأرسله إلى الدعم الفني. / Copy your Hardware ID and send it to support.</li>
             <li>سيرسل لك المطور كود التفعيل الموقّع رقمياً. / You will receive a digitally-signed code.</li>
@@ -76,23 +79,32 @@ const Info = ({ k, v }: { k: string; v: string }) => <div className="bg-panel2/7
 
 function ExportModal({ onClose }: { onClose: () => void }) {
   const s = useStore();
-  const [o, setO] = useState<ExportOpts>({ format: 'png', transparent: true, size: '1920', w: 2000, h: 1200, quality: 0.92, frames: 24, licensed: s.license.state === 'valid' });
+  const [o, setO] = useState<ExportOpts>({ format: 'png', transparent: true, size: '1920', w: 2000, h: 1200, quality: 0.92, frames: 24, licensed: isFullAccess(s.license) });
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [pr, setPr] = useState<{ pct: number; label: string }>({ pct: 0, label: '' });
+  const abort = useRef<AbortController | null>(null);
   const up = (p: Partial<ExportOpts>) => setO((x) => ({ ...x, ...p }));
   const fmts: { value: ExportFormat; label: string }[] = [
     { value: 'png', label: 'PNG' }, { value: 'jpg', label: 'JPG' }, { value: 'webp', label: 'WebP' }, { value: 'svg', label: 'SVG (vector outline)' }, { value: 'pdf', label: 'PDF' },
     { value: 'psd', label: 'PSD (separate layers)' }, { value: 'obj', label: 'OBJ (3D model)' }, { value: 'sprite', label: 'Turntable sprite sheet' },
   ];
-  const sz = resolveSize(engine, { ...o, licensed: s.license.state === 'valid' });
+  const sz = resolveSize(engine, { ...o, licensed: isFullAccess(s.license) });
   const alpha = ['png', 'webp', 'svg', 'psd', 'sprite'].includes(o.format);
   const raster = ['png', 'jpg', 'webp', 'pdf', 'psd', 'svg'].includes(o.format);
   const go = async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setPr({ pct: 0, label: 'Starting…' });
+    const ctl = new AbortController(); abort.current = ctl;
     try {
-      const r = await runExport(engine, s.project, { ...o, licensed: s.license.state === 'valid' });
+      const r = await runExport(engine, s.project, { ...o, licensed: isFullAccess(s.license), signal: ctl.signal, onProgress: (pct, label) => setPr({ pct, label }) });
+      setPr({ pct: 100, label: 'Done' });
       download(r.blob, r.name); setMsg({ ok: true, t: `${r.name} — ${(r.blob.size / 1024).toFixed(0)} KB${r.note ? ' · ' + r.note : ''}` });
-    } catch (e) { setMsg({ ok: false, t: String((e as Error).message ?? e) }); } finally { setBusy(false); }
+    } catch (e) {
+      const ab = (e as { name?: string }).name === 'AbortError';
+      setMsg(ab ? { ok: false, t: 'تم إلغاء التصدير — Export cancelled.' } : { ok: false, t: String((e as Error).message ?? e) });
+      if (ab) setPr({ pct: 0, label: 'Cancelled' });
+    } finally { setBusy(false); abort.current = null; }
   };
+  const cancel = () => abort.current?.abort();
   return (
     <Modal title={<span className="flex items-center gap-2"><Download size={15} />Export</span>} onClose={onClose} width={480} footer={<Credits />}>
       <Select label="Format" value={o.format} options={fmts} onChange={(v) => up({ format: v, transparent: ['png', 'webp', 'svg', 'psd', 'sprite'].includes(v) ? o.transparent : false })} />
@@ -117,7 +129,20 @@ function ExportModal({ onClose }: { onClose: () => void }) {
         {o.format === 'sprite' && 'Transparent turntable: frames rotate the design 360° around Y.'}
         {(o.format === 'png' || o.format === 'webp') && 'Glow & reflections are preserved over transparency (no clipped highlights).'}
       </div>
-      <Btn variant="solid" className="w-full py-2" onClick={go} disabled={busy}>{busy ? <><Loader2 size={14} className="animate-spin" />Rendering…</> : <><Download size={14} />Export now</>}</Btn>
+      {busy && (
+        <div className="mb-2.5">
+          <div className="flex items-center justify-between text-[10.5px] text-dim mb-1">
+            <span className="truncate">{pr.label || 'Rendering…'}</span><span className="tabular-nums text-fg">{pr.pct}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-panel2 border border-line overflow-hidden">
+            <div className="h-full bg-accent transition-[width] duration-150 ease-out" style={{ width: `${pr.pct}%` }} />
+          </div>
+        </div>
+      )}
+      <div className="flex gap-2">
+        <Btn variant="solid" className="flex-1 py-2" onClick={go} disabled={busy}>{busy ? <><Loader2 size={14} className="animate-spin" />Rendering… {pr.pct}%</> : <><Download size={14} />Export now</>}</Btn>
+        {busy && <Btn variant="outline" className="py-2" onClick={cancel} title="Stop the export"><Trash2 size={14} />Cancel</Btn>}
+      </div>
       {msg && <div className={cn('mt-3 text-[11.5px] rounded px-2.5 py-2 border', msg.ok ? 'text-emerald-300 bg-emerald-950/30 border-emerald-800/60' : 'text-red-300 bg-red-950/40 border-red-900/70')}>{msg.t}</div>}
     </Modal>
   );
@@ -175,6 +200,72 @@ function ProjectsModal({ onClose }: { onClose: () => void }) {
           </button>
         ))}
         {!back.length && <div className="text-dim text-[11.5px]">Backups appear here automatically while you work.</div>}
+      </div>
+    </Modal>
+  );
+}
+
+function PluginsModal({ onClose }: { onClose: () => void }) {
+  const s = useStore(); const file = useRef<HTMLInputElement>(null);
+  const [, force] = useState(0);
+  const list: InstalledPlugin[] = (() => { void s.pluginTick; return listPlugins(); })();
+  const err = (e: unknown) => s.notify(String((e as Error).message ?? e), 'err');
+  const load = async (f: File) => {
+    try {
+      const pack = parsePlugin(await f.text());
+      bootPlugins();
+      s.installPluginPack(pack);
+      force((x) => x + 1);
+    } catch (e) { err(e); }
+  };
+  const saveSample = () => {
+    download(new Blob([pluginJSON(samplePlugin())], { type: 'application/json' }), 'algammal-plugin-sample.json');
+    s.notify('تم تنزيل ملف إضافة نموذجي — Sample plugin downloaded. Edit it, then load it back.', 'ok');
+  };
+  return (
+    <Modal title={<span className="flex items-center gap-2"><Puzzle size={15} />Plugins · الإضافات</span>} onClose={onClose} width={620} footer={<Credits />}>
+      <div dir="auto" className="text-[11.5px] text-dim leading-relaxed mb-3">
+        الإضافات ملفات JSON بسيطة (بدون أكواد تنفيذية — آمنة وتعمل أوفلاين تماماً) تضيف <b className="text-fg">خامات</b> و<b className="text-fg">شعارات/أيقونات SVG</b> و<b className="text-fg">مؤثرات إضاءة</b>.
+        الخامات تظهر فوراً في تبويب Materials، والأيقونات في مكتبة الأيقونات، والمؤثرات في قائمة المعرض أدناه.
+      </div>
+      <div className="flex gap-2 mb-3 flex-wrap">
+        <input ref={file} type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ''; }} />
+        <Btn variant="solid" onClick={() => file.current?.click()}><Upload size={13} />Load plugin (JSON)</Btn>
+        <Btn variant="outline" onClick={saveSample}><ScrollText size={13} />Download sample / template</Btn>
+      </div>
+      {!list.length && (
+        <div className="border border-dashed border-line rounded-lg p-6 text-center text-[12px] text-dim">
+          <PackageOpen size={30} className="mx-auto mb-2 opacity-60" />
+          لا توجد إضافات مثبتة بعد. نزّل ملف الإضافة النموذجي لتشاهد الصيغة، أو أنشئ ملفاً بنفسك وارفعُه.<br />
+          <span className="text-[11px]">No plugins installed yet — download the sample to see the format.</span>
+        </div>
+      )}
+      <div className="space-y-2.5">
+        {list.map((p) => (
+          <div key={p.id} className="border border-line rounded-lg bg-panel2/50 overflow-hidden">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-line/70">
+              <div className="flex-1 min-w-0">
+                <div className="text-[12.5px] font-semibold text-fg truncate">{p.name} <span className="text-dim font-normal text-[10.5px]">· {p.count.materials} mat · {p.count.icons} icons · {p.count.effects} fx</span></div>
+                <div className="text-[10px] text-dim truncate">{p.author ? `by ${p.author} · ` : ''}{p.desc || '—'}</div>
+              </div>
+              <Btn variant="outline" onClick={() => s.removePluginPack(p.id)} title="Remove plugin"><Trash2 size={12} />Remove</Btn>
+            </div>
+            {!!p.effects?.length && (
+              <div className="px-3 py-2 flex flex-wrap gap-1.5 items-center">
+                <span className="text-[10px] text-dim uppercase tracking-wide mr-1">Effects:</span>
+                {p.effects.map((e, i) => (
+                  <button key={i} onClick={() => s.applyPluginEffect(e)} className="text-[11px] px-2 py-1 rounded border border-line hover:border-accent hover:text-accent">{e.name}</button>
+                ))}
+              </div>
+            )}
+            {!!p.materials?.length && (
+              <div className="px-3 pb-2 flex flex-wrap gap-1.5 items-center">
+                <span className="text-[10px] text-dim uppercase tracking-wide mr-1">Materials:</span>
+                {p.materials.map((m, i) => { const mm = s.userMaterials.find((u) => u.id === `plug-${p.id}-${i}`); return <button key={i} onClick={() => mm && s.applyMaterial(mm)} className="text-[11px] px-2 py-1 rounded border border-line hover:border-accent hover:text-accent flex items-center gap-1.5"><i className="w-3 h-3 rounded-sm border border-black/30" style={{ background: String(m.mat.faceColor || '#888') }} />{m.name}</button>; })}
+              </div>
+            )}
+          </div>
+        ))}
       </div>
     </Modal>
   );

@@ -7,7 +7,10 @@ export const APP_VERSION = '1.0.0';
 export const PRODUCT = 'ALG3D';
 
 export interface LicenseInfo { p: string; h: string; t: string; i: number; e: number; n: string; o?: string }
-export interface LicenseStatus { state: 'none' | 'valid' | 'expired' | 'invalid' | 'revoked' | 'wrong-device'; info?: LicenseInfo; message: string }
+export interface LicenseStatus { state: 'none' | 'valid' | 'trial' | 'expired' | 'invalid' | 'revoked' | 'wrong-device'; info?: LicenseInfo; message: string; trialDaysLeft?: number }
+/** Full feature access: a valid licence OR an active first-run trial. */
+export const isFullAccess = (st: LicenseStatus | string) => st === 'valid' || st === 'trial';
+export const TRIAL_DAYS = 14;
 
 declare global { interface Window { algammalHost?: { machineId?: string; platform?: string } } }
 
@@ -79,11 +82,37 @@ export async function checkCode(code: string): Promise<LicenseStatus> {
   return { state: 'valid', info, message: 'الترخيص فعّال — License active' };
 }
 
+// First run starts a 14-day fully-featured trial automatically (works offline, stored locally).
+export function trialStart(): number {
+  let t = Number(localStorage.getItem('alg.trialStart') || 0);
+  const last = Number(localStorage.getItem('alg.lastSeen') || 0);
+  const now = Math.floor(Date.now() / 1000);
+  if (!t || t > now + 86400) { t = now; localStorage.setItem('alg.trialStart', String(t)); }
+  localStorage.setItem('alg.lastSeen', String(Math.max(now, last)));
+  return t;
+}
+export function trialInfo(): { left: number; start: number } {
+  const start = trialStart();
+  const end = start + TRIAL_DAYS * 86400;
+  const left = Math.max(0, Math.ceil((end - Date.now() / 1000) / 86400));
+  return { left, start };
+}
 export async function loadStatus(): Promise<LicenseStatus> {
   const code = localStorage.getItem('alg.license');
-  if (!code) return { state: 'none', message: 'غير مفعّل — Not activated' };
-  return checkCode(code);
+  if (!code) {
+    const { left } = trialInfo();
+    if (left > 0) return { state: 'trial', trialDaysLeft: left, message: `نسخة تجريبية — متبقي ${left} يوم · Trial — ${left} day${left > 1 ? 's' : ''} left (all features unlocked)` };
+    return { state: 'none', message: 'انتهت الفترة التجريبية — Trial ended. Activate to continue.' };
+  }
+  const st = await checkCode(code);
+  if (st.state === 'invalid' || st.state === 'expired' || st.state === 'revoked' || st.state === 'wrong-device') {
+    // keep the trial usable if it is still running
+    const { left } = trialInfo();
+    if (left > 0 && st.state !== 'revoked') return { state: 'trial', trialDaysLeft: left, info: st.info, message: `نسخة تجريبية — متبقي ${left} يوم · Trial — ${left} day${left > 1 ? 's' : ''} left` };
+  }
+  return st;
 }
+export async function resetTrial(): Promise<void> { localStorage.removeItem('alg.trialStart'); }
 
 export async function activate(code: string): Promise<LicenseStatus> {
   const c = code.replace(/\s+/g, '');

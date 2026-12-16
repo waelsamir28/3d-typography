@@ -61,6 +61,7 @@
     "@fontsource/titan-one": "^5.3.1",
     "@types/three": "^0.170.0",
     "ag-psd": "^34.2.5",
+    "bootstrap-icons": "^1.13.2",
     "clsx": "2.1.1",
     "harfbuzzjs": "^1.6.4",
     "lucide-react": "^1.90.0",

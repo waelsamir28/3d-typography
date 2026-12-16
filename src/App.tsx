@@ -12,7 +12,7 @@ import { saveBackup } from './lib/storage';
 import { withCamera } from './lib/actions';
 
 if (typeof window !== 'undefined' && location.search.includes('debug')) {
-  import('./lib/bootstrap').then((b) => { Object.defineProperty(window, '__alg', { get: () => ({ store: useStore, engine: b.engine }) }); });
+  import('./lib/bootstrap').then((b) => { import('./lib/fonts').then((F) => import('./lib/geometry').then((G) => Object.defineProperty(window, '__alg', { get: () => ({ store: useStore, engine: b.engine, F, G }) }))); });
 }
 
 export default function App() {
@@ -25,7 +25,7 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const done = useCallback(() => {
     setBooted(true); useStore.getState().setReady();
-    if (useStore.getState().license.state !== 'valid') setTimeout(() => useStore.getState().setModal('activate'), 350);
+    if (useStore.getState().license.state === 'none') setTimeout(() => useStore.getState().setModal('activate'), 350);
   }, []);
 
   // keyboard shortcuts

@@ -147,13 +147,24 @@ export function buildExtruded(shapes: THREE.Shape[], g: GeoSettings, d: DeformSe
     contours.push(pts.shape, ...pts.holes);
   }
 
-  const maxEdge = needsSubdiv(d) ? size * 0.1 : Infinity;
+  const wrapOn = (g.wrap || 0) > 0.001;
+  const maxEdge = needsSubdiv(d) || wrapOn ? size * 0.1 : Infinity;
   const R = size * 0.16;
   const infl = g.inflate;
   const relief = g.relief || 0;
-  faceT = subdivide(faceT, Math.min(maxEdge, infl > 0 ? R / 2.2 : Infinity, relief > 0 ? size * 0.04 : Infinity));
+  faceT = subdivide(faceT, Math.min(maxEdge, wrapOn ? size * 0.085 : Infinity, infl > 0 ? R / 2.2 : Infinity, relief > 0 ? size * 0.04 : Infinity));
+  // the side walls / bevel rims also need enough rings so a wrap produces a smooth cylinder
   wallT = subdivide(wallT, maxEdge);
   rimT = subdivide(rimT, maxEdge);
+  if (wrapOn) {
+    // tessellate big wall triangles along their longest edge until every edge is short (bounded budget)
+    const lim = size * 0.085;
+    for (const bucket of [wallT, rimT]) {
+      const res = subdivide(bucket.slice(), lim);
+      bucket.length = 0;
+      for (let i = 0; i < res.length; i++) bucket.push(res[i]);
+    }
+  }
 
   const nF = faceT.length / 3, nW = wallT.length / 3, nR = rimT.length / 3;
   const pos = new Float32Array((nF + nW + nR) * 3);
@@ -222,13 +233,24 @@ export function buildExtruded(shapes: THREE.Shape[], g: GeoSettings, d: DeformSe
   }
 
   // center depth, then deform
-  const zc = dep / 2;
   const v = new THREE.Vector3();
   const tp = g.taper || 0, lx = g.leanX || 0, ly = g.leanY || 0; const half = dep / 2 + (bevelOn ? bt : 0) + 1e-6;
+  const zc0 = dep / 2; // extrusion runs z∈[0, dep] — centre it on the local z=0 plane (so wrap radius uses the real wall)
   for (let i = 0; i < pos.length; i += 3) {
-    v.set(pos[i], pos[i + 1], pos[i + 2] - zc);
+    v.set(pos[i], pos[i + 1], pos[i + 2] - zc0);
     if (tp || lx || ly) { const tt2 = Math.min(1, Math.max(0, (half - v.z) / (2 * half))); const sc = Math.max(0.03, 1 - tp * tt2); v.x = v.x * sc + lx * size * tt2; v.y = v.y * sc + ly * size * tt2; }
     if (hasDeform(d)) deformPoint(v, d, W, size);
+    if (wrapOn) {
+      // cylindrical wrap: the text becomes the label of a cylinder of radius R around the Y axis
+      const amt = Math.min(1, Math.max(0.02, g.wrap));
+      const theta = Math.PI * 2 * amt;
+      const R = W / theta;
+      const yShift = 0;
+      const ang = v.x / R;
+      const rr = R + v.z; // z is already centred on the wall; label front face sits on the cylinder surface
+      // cylinder axis is the Y axis through the layer origin: text at x=0 sits on the FRONT of the cylinder (+z)
+      v.x = Math.sin(ang) * rr; v.z = Math.cos(ang) * rr; v.y += yShift;
+    }
     pos[i] = v.x; pos[i + 1] = v.y; pos[i + 2] = v.z;
   }
 
@@ -256,6 +278,24 @@ export function makeCasing(src: THREE.BufferGeometry, thickness: number): THREE.
   return g;
 }
 
+/** Product mockup primitives — packaging shapes with real wall thickness so text can be wrapped on them */
+function lathe(profile: [number, number][], segments = 96): THREE.BufferGeometry {
+  const pts = profile.map(([x, y]) => new THREE.Vector2(Math.max(0, x), y));
+  return new THREE.LatheGeometry(pts, segments);
+}
+function makeProduct(type: ObjectType): THREE.BufferGeometry | null {
+  switch (type) {
+    case 'jar': return lathe([[0, 0], [0.86, 0], [0.9, 0.04], [0.9, 0.56], [0.86, 0.6], [0.84, 0.68], [0.88, 0.7], [0.88, 0.8], [0.78, 0.82], [0.76, 0.64], [0, 0.64]]);
+    case 'bottle': return lathe([[0, 0], [0.6, 0], [0.66, 0.05], [0.66, 0.9], [0.5, 1.16], [0.28, 1.32], [0.28, 1.56], [0.33, 1.58], [0.33, 1.72], [0, 1.72]]);
+    case 'cup': return lathe([[0, 0], [0.56, 0], [0.6, 0.04], [0.6, 0.2], [0.76, 1.02], [0.78, 1.08], [0.71, 1.08], [0.69, 1.02], [0.55, 0.22], [0, 0.22]]);
+    case 'can': return lathe([[0, 0], [0.5, 0], [0.55, 0.03], [0.55, 1.08], [0.5, 1.12], [0.46, 1.1], [0.46, 0.06], [0, 0.06]]);
+    case 'tube': return lathe([[0, 0], [0.3, 0], [0.36, 0.04], [0.4, 1.5], [0.4, 1.56], [0.3, 1.6], [0.3, 1.3], [0.32, 0.1], [0, 0.1]]);
+    case 'carton': return new RoundedBoxGeometry(1.1, 1.4, 0.7, 4, 0.035);
+    case 'pill': return new RoundedBoxGeometry(1.5, 0.62, 0.36, 6, 0.3);
+    case 'podium': return lathe([[0, 0], [1.25, 0], [1.28, 0.05], [1.28, 0.24], [1.2, 0.28], [1.2, 0.34], [0, 0.34]], 128);
+  }
+  return null;
+}
 export function makePrimitive(type: ObjectType): THREE.BufferGeometry {
   switch (type) {
     case 'sphere': return new THREE.SphereGeometry(1, 64, 48);
@@ -269,6 +309,16 @@ export function makePrimitive(type: ObjectType): THREE.BufferGeometry {
       const prof = [[0, -1.1], [0.55, -0.1], [0.9, 0.12], [0.6, 0.38], [0, 0.38]].map(([x, y]) => new THREE.Vector2(x, y));
       const g = new THREE.LatheGeometry(prof, 8).toNonIndexed(); g.computeVertexNormals(); return g;
     }
+    default: return makeProduct(type) ?? new THREE.SphereGeometry(1, 48, 32);
+  }
+}
+
+/** Wrap radius: horizontal extent of a product primitive (for curving text around it) */
+export function primitiveRadius(type: ObjectType): number {
+  switch (type) {
+    case 'jar': return 0.9; case 'bottle': return 0.66; case 'cup': return 0.76; case 'can': return 0.55;
+    case 'tube': return 0.4; case 'carton': return 0.62; case 'pill': return 0.75; case 'podium': return 1.28;
+    default: return 1;
   }
 }
 

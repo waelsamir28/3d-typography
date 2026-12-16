@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, Box, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Image as ImageIcon, ImagePlus, Lightbulb, Lock, Mountain, Plus, Shapes, Sparkle, Star, Trash2, Type, Unlock, Upload, Sun, Layers as LayersIcon, Wand2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Sparkles, Box, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Image as ImageIcon, ImagePlus, Lightbulb, Lock, Mountain, Plus, Shapes, Sparkle, Star, Trash2, Type, Unlock, Upload, Sun, Layers as LayersIcon, Wand2 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import type { Layer, LayerKind, SceneSettings, TextureId } from '@/lib/types';
 import { allFonts, findFont, nearestWeight } from '@/lib/fonts';
 import { importFontFile, readFileAsDataURL } from '@/lib/actions';
 import { logoStats } from '@/lib/logo';
+import { autoTashkeel, isArabic, removeTashkeel, suggestArabic, type Suggest } from '@/lib/arabic';
+import { ICONS, iconSvg } from '@/lib/icons';
+import { PBR_LIST } from '@/lib/pbr';
 import { ColorField, Section, Segmented, Select, Slider, Toggle, Btn, lbl } from './ui';
 import { cn } from '@/utils/cn';
 
@@ -130,8 +133,9 @@ function TextTab({ l, set }: TP) {
         <Btn variant="outline" className="w-full mb-2" onClick={() => file.current?.click()}><Upload size={13} />Import TTF / OTF font</Btn>
         {def.weights.length > 1 && <Select label="Font weight" value={String(nearestWeight(def, t.weight))} options={def.weights.map((w) => ({ value: String(w), label: w === 400 ? 'Regular 400' : w === 700 ? 'Bold 700' : w === 900 ? 'Black 900' : String(w) }))} onChange={(v) => set({ text: { weight: +v } })} />}
         <Segmented value={t.align} onChange={(v) => set({ text: { align: v } })} options={[{ value: 'left', label: <AlignLeft size={13} />, title: 'Left' }, { value: 'center', label: <AlignCenter size={13} />, title: 'Center' }, { value: 'right', label: <AlignRight size={13} />, title: 'Right' }]} />
-        <div className="text-[10px] text-dim">Arabic joining, RTL and diacritics are shaped with HarfBuzz before extrusion.</div>
+        <div className="text-[10px] text-dim">Arabic joining, RTL and diacritics are shaped with HarfBuzz before extrusion. Multi-line text and mixed Arabic + English lines are reordered automatically (Unicode bidi).</div>
       </Section>
+      {isArabic(t.text) && <ArabicAssist t={t} set={set} />}
       <Section title="Typography">
         <Slider label="Font size" value={t.size} min={0.2} max={4} onChange={(v) => set({ text: { size: v } })} />
         <Slider label="Letter spacing" value={t.letterSpacing} min={-0.1} max={0.8} onChange={(v) => set({ text: { letterSpacing: v } })} hint="Applied to Latin letters (Arabic stays connected)" />
@@ -176,9 +180,34 @@ function LogoTab({ l, set }: TP) {
   );
 }
 
+const PRIMS: { value: import('@/lib/types').ObjectType; label: string }[] = [
+  { value: 'sphere', label: 'Sphere' }, { value: 'torus', label: 'Torus' }, { value: 'box', label: 'Rounded box' }, { value: 'knot', label: 'Torus knot' },
+  { value: 'icosa', label: 'Icosahedron' }, { value: 'cone', label: 'Cone' }, { value: 'cylinder', label: 'Cylinder' }, { value: 'gem', label: 'Gem' },
+  { value: 'jar', label: '🫙 Product · Jar' }, { value: 'bottle', label: '🍾 Product · Bottle' }, { value: 'cup', label: '☕ Product · Cup' }, { value: 'can', label: '🥫 Product · Can' },
+  { value: 'tube', label: '🧴 Product · Tube' }, { value: 'carton', label: '📦 Product · Carton' }, { value: 'pill', label: '💊 Product · Pillow box' }, { value: 'podium', label: '🏛 Product · Podium' },
+];
 function ObjectTab({ l, set }: TP) {
-  if (l.kind === 'object') return <Section title="3D Object"><Select label="Primitive" value={l.objectType} options={['sphere', 'torus', 'box', 'knot', 'icosa', 'cone', 'cylinder', 'gem']} onChange={(v) => set({ objectType: v })} /></Section>;
-  if (l.kind === 'shape') return <Section title="Shape"><Select label="Shape" value={l.shapeType} options={['rect', 'rounded', 'circle', 'star', 'heart', 'hexagon', 'badge', 'diamond']} onChange={(v) => set({ shapeType: v })} /></Section>;
+  if (l.kind === 'object') return (
+    <>
+      <Section title="3D Object & product mockups">
+        <Select label="Primitive" value={l.objectType} options={PRIMS.map((p) => ({ value: p.value, label: p.label }))} onChange={(v) => set({ objectType: v })} />
+        <div className="text-[10px] text-dim leading-relaxed">Packaging shapes have real wall thickness. Wrap a text layer around them with <b className="text-fg">3D → Cylinder wrap</b> on the text layer.</div>
+      </Section>
+    </>
+  );
+  if (l.kind === 'shape') return (
+    <>
+      <Section title="Shape or icon">
+        {l.iconId ? (
+          <div className="flex items-center justify-between mb-2 gap-2">
+            <span className="text-[11px]">Icon: <b className="text-accent">{ICONS.find((i) => i.id === l.iconId)?.name}</b></span>
+            <Btn variant="outline" onClick={() => set({ iconId: null })}>Use basic shape</Btn>
+          </div>
+        ) : <Select label="Shape" value={l.shapeType} options={['rect', 'rounded', 'circle', 'star', 'heart', 'hexagon', 'badge', 'diamond']} onChange={(v) => set({ shapeType: v })} />}
+      </Section>
+      {!l.iconId && <IconPicker onPick={(id) => set({ iconId: id })} />}
+    </>
+  );
   if (l.kind === 'decoration') return (
     <Section title="Decoration">
       <Select label="Type" value={l.deco.type} options={['sparkles', 'stars', 'bokeh', 'dust']} onChange={(v) => set({ deco: { type: v } })} />
@@ -251,6 +280,19 @@ function MaterialTab({ l, set }: TP) {
         <Slider label="Emissive intensity" value={m.emissiveIntensity} min={0} max={6} onChange={(v) => sm({ emissiveIntensity: v })} />
         <Slider label="Side / rim glow" value={m.sideGlow} min={0} max={1} onChange={(v) => sm({ sideGlow: v })} />
       </Section>
+      <Section title="Real PBR material sets (photo-scanned)" open={!!m.pbr}>
+        <Select label="PBR set" value={m.pbr ?? ''} options={[{ value: '', label: 'None (procedural)' }, ...PBR_LIST.map((p) => ({ value: p.id, label: `${p.name} · ${p.group}` }))]} onChange={(v) => sm({ pbr: (v || null) as typeof m.pbr })} />
+        {m.pbr && <div className="text-[10px] text-dim leading-relaxed mb-1.5">Albedo + normal + roughness maps. Scale is the <b className="text-fg">Scale</b> slider below. Credit: {PBR_LIST.find((p) => p.id === m.pbr)?.credit}.</div>}
+        <div className="grid grid-cols-3 gap-1.5">
+          {PBR_LIST.map((p) => (
+            <button key={p.id} onClick={() => sm({ pbr: p.id, texture: 'none', gradientOn: false })} title={`${p.name} — ${p.credit}`}
+              className={cn('rounded-md border overflow-hidden text-[9.5px] leading-tight py-1 px-1 text-center hover:border-accent', m.pbr === p.id ? 'border-accent text-accent' : 'border-line text-dim')}>
+              {p.albedo ? <img src={p.albedo} alt="" className="w-full h-9 object-cover rounded-sm mb-1" /> : <div className="w-full h-9 rounded-sm mb-1" style={{ background: 'repeating-linear-gradient(45deg,#333,#333 3px,#555 3px,#555 6px)' }} />}
+              {p.name}
+            </button>
+          ))}
+        </div>
+      </Section>
       <Section title="Surface texture & normal maps" open={m.texture !== 'none'}>
         <Select label="Texture" value={m.texture} options={TEXTURES} onChange={(v) => sm({ texture: v })} />
         <Slider label="Scale" value={m.textureScale} min={0.2} max={6} onChange={(v) => sm({ textureScale: v })} />
@@ -283,6 +325,38 @@ function SaveMaterialBlock() {
   );
 }
 
+function ArabicAssist({ t, set }: { t: Layer['text']; set: SetFn }) {
+  const s = useStore(); const [sg, setSg] = useState<Suggest | null>(null); const [level, setLevel] = useState<'light' | 'full'>('light');
+  const run = () => setSg(suggestArabic(t.text, t));
+  const applyFont = () => { if (!sg) return; set({ text: { fontId: sg.fontId, weight: sg.weight, letterSpacing: sg.letterSpacing, wordSpacing: sg.wordSpacing, lineHeight: sg.lineHeight } }); s.notify(`Font: ${sg.fontName} + tuned spacing`, 'ok'); };
+  const applyTash = () => { const r = autoTashkeel(t.text, level); set({ text: { text: r.text } }); s.notify(r.note, 'ok'); };
+  const undo = () => { set({ text: { text: removeTashkeel(t.text) } }); s.notify('تم إزالة التشكيل — Tashkeel removed', 'ok'); };
+  return (
+    <Section title="Arabic AI assistant · مساعد الخط العربي" open>
+      <div className="text-[10px] text-dim mb-2 leading-relaxed">تحليل محلي بالكامل (بدون إنترنت): اقتراح الخط المناسب للكلمة، ضبط التباعد، وتشكيل تلقائي.</div>
+      <Btn variant="solid" className="w-full mb-2" onClick={run}><Sparkles size={13} />اقترح الخط والتباعد — Suggest font &amp; spacing</Btn>
+      {sg && (
+        <div className="rounded border border-accent/40 bg-panel2/60 p-2 mb-2">
+          <div className="text-[11.5px] mb-1">Suggested font: <b className="text-accent">{sg.fontName}</b></div>
+          <div className="text-[10px] text-dim leading-relaxed mb-1.5">{sg.why}</div>
+          <div className="text-[10px] text-dim mb-2">Spacing: letter {sg.letterSpacing} · word {sg.wordSpacing} · line height {sg.lineHeight}</div>
+          <Btn variant="outline" className="w-full" onClick={applyFont}>تطبيق الخط والتباعد — Apply font &amp; spacing</Btn>
+        </div>
+      )}
+      <div className="border-t border-line/60 pt-2 mt-1">
+        <div className="flex gap-1.5 mb-1.5">
+          <Segmented value={level} onChange={(v) => setLevel(v)} options={[{ value: 'light', label: 'تشكيل خفيف' }, { value: 'full', label: 'كامل (إرشادي)' }]} />
+        </div>
+        <div className="flex gap-1.5">
+          <Btn variant="solid" className="flex-1" onClick={applyTash}>تشكيل تلقائي — Auto tashkeel</Btn>
+          <Btn variant="outline" onClick={undo} title="Remove all diacritics">إزالة</Btn>
+        </div>
+        <div className="text-[10px] text-dim mt-1.5 leading-relaxed">تشكيل قائم على قاموس كلمات شائعة + قواعد حذرة. راجعه دائماً قبل الاستخدام الرسمي.</div>
+      </div>
+    </Section>
+  );
+}
+
 function GeoTab({ l, set }: TP) {
   const g = l.geo; const sg = (p: Partial<typeof g>) => set({ geo: p });
   return (
@@ -296,6 +370,10 @@ function GeoTab({ l, set }: TP) {
         <Slider label="Curve smoothness" value={g.curveSegments} min={3} max={24} step={1} onChange={(v) => sg({ curveSegments: v })} />
         <Slider label="Smooth shading angle" value={g.smooth} min={0} max={180} step={1} unit="°" onChange={(v) => sg({ smooth: v })} hint="Low = faceted (diamond look), high = fully smooth" />
         <Slider label="Inflate" value={g.inflate} min={0} max={2} onChange={(v) => sg({ inflate: v })} hint="Balloon-like puffed letters" />
+      </Section>
+      <Section title="Label wrap · curve around a product" open={!!g.wrap}>
+        <Slider label="Cylinder wrap (0 = flat, 1 = full 360°)" value={g.wrap ?? 0} min={0} max={1} onChange={(v) => sg({ wrap: v })} hint="Bends the whole extrusion around a cylinder — perfect for jars, bottles, cans and cups" />
+        {(g.wrap ?? 0) > 0 && <div className="text-[10px] text-dim mb-1.5 leading-relaxed">Tip: add a <b className="text-fg">Product</b> 3D object (jar / bottle / can / cup) and move the wrapped text onto it — or use the <b className="text-fg">Quick → 3D Relief → Wrap 360° label</b> button.</div>}
       </Section>
       <Section title="Sculpt · taper, lean & relief" open={!!(g.taper || g.leanX || g.leanY || g.relief)}>
         <Slider label="Vanishing taper" value={g.taper} min={-0.8} max={0.95} onChange={(v) => sg({ taper: v })} hint="Back face shrinks toward the centre (perspective extrusion)" />
@@ -384,6 +462,7 @@ function LightingTab() {
         <Toggle label="Enable shadows" value={sc.shadow.on} onChange={(v) => u({ shadow: { on: v } })} />
         <Slider label="Shadow opacity" value={sc.shadow.opacity} min={0} max={1} onChange={(v) => u({ shadow: { opacity: v } })} />
         <Slider label="Softness" value={sc.shadow.softness} min={1} max={12} onChange={(v) => u({ shadow: { softness: v } })} />
+        <Select label="Shadow quality" value={sc.shadow.quality ?? 'std'} options={[{ value: 'std', label: 'Standard (2048)' }, { value: 'high', label: 'High (4096 · softer)' }]} onChange={(v) => u({ shadow: { quality: v } })} />
         <Toggle label="Contact shadows" value={sc.shadow.contact} onChange={(v) => u({ shadow: { contact: v } })} />
         <ColorField label="Shadow colour" value={sc.shadow.color ?? '#000000'} onChange={(v) => u({ shadow: { color: v } })} />
       </Section>
@@ -393,7 +472,11 @@ function LightingTab() {
         <Toggle label="Neon bloom (wide halo)" value={fx.neon.on} onChange={(v) => u({ fx: { neon: { on: v } } })} />
         {fx.neon.on && <><Slider label="Strength" value={fx.neon.strength} min={0} max={3} onChange={(v) => u({ fx: { neon: { strength: v } } })} /><Slider label="Radius" value={fx.neon.radius} min={0} max={1.5} onChange={(v) => u({ fx: { neon: { radius: v } } })} /><Slider label="Threshold" value={fx.neon.threshold} min={0} max={1.2} onChange={(v) => u({ fx: { neon: { threshold: v } } })} /></>}
         <Toggle label="Ambient occlusion" value={fx.ao.on} onChange={(v) => u({ fx: { ao: { on: v } } })} />
-        {fx.ao.on && <Slider label="AO intensity" value={fx.ao.intensity} min={0} max={1} onChange={(v) => u({ fx: { ao: { intensity: v } } })} />}
+        {fx.ao.on && <>
+          <Slider label="AO intensity" value={fx.ao.intensity} min={0} max={1} onChange={(v) => u({ fx: { ao: { intensity: v } } })} />
+          <Slider label="AO radius" value={fx.ao.radius ?? 0.45} min={0.05} max={2} onChange={(v) => u({ fx: { ao: { radius: v } } })} hint="How far the occlusion reaches (world units)" />
+          <Slider label="AO samples (quality)" value={fx.ao.samples ?? 16} min={4} max={32} step={1} onChange={(v) => u({ fx: { ao: { samples: v } } })} hint="More samples = smoother, slower" />
+        </>}
         <Toggle label="Lens glow" value={fx.lensGlow.on} onChange={(v) => u({ fx: { lensGlow: { on: v } } })} />
         {fx.lensGlow.on && <><Slider label="Intensity" value={fx.lensGlow.intensity} min={0} max={1.5} onChange={(v) => u({ fx: { lensGlow: { intensity: v } } })} /><ColorField label="Glow colour" value={fx.lensGlow.color} onChange={(v) => u({ fx: { lensGlow: { color: v } } })} /></>}
         <Toggle label="Shine sweep" value={fx.sweep.on} onChange={(v) => u({ fx: { sweep: { on: v } } })} />
@@ -469,5 +552,23 @@ function SceneTab() {
         <div className={lbl + ' mt-2'}>Saved in the Scenes library tab</div>
       </Section>
     </>
+  );
+}
+
+function IconPicker({ onPick }: { onPick: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const list = ICONS.filter((i) => !q.trim() || (i.name + ' ' + i.id).toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Section title={`Vector icon library (${ICONS.length})`}>
+      <div className="text-[10px] text-dim mb-1.5 leading-relaxed">Pick an icon — it becomes a real extruded 3D mesh (material, bevel, deformation, export all work).</div>
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search icons…" className="w-full bg-panel2 border border-line rounded px-2 py-1 text-[11px] outline-none focus:border-accent mb-2" />
+      <div className="grid grid-cols-5 gap-1.5">
+        {list.map((ic) => (
+          <button key={ic.id} onClick={() => onPick(ic.id)} title={ic.name} className="aspect-square rounded-md border border-line bg-panel2 hover:border-accent flex items-center justify-center text-fg/80 hover:text-accent"
+            dangerouslySetInnerHTML={{ __html: iconSvg(ic, 20) }} />
+        ))}
+      </div>
+      {!list.length && <div className="text-dim text-[11px] text-center py-3">No icon matches “{q}”.</div>}
+    </Section>
   );
 }

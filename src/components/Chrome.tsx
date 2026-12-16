@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, ChevronDown, Download, FilePlus2, FolderOpen, ImagePlus, Layers, Maximize2, Minimize2, Palette, Plus, Redo2, Save, ShieldCheck, ShieldAlert, Sparkles, Type, Undo2, Upload, Wand2, Lightbulb, Shapes, Star } from 'lucide-react';
+import { Box, ChevronDown, Download, FilePlus2, FolderOpen, ImagePlus, Layers, Maximize2, Minimize2, Palette, Plus, Puzzle, Redo2, Save, ShieldCheck, ShieldAlert, Sparkles, Type, Undo2, Upload, Wand2, Lightbulb, Shapes, Star } from 'lucide-react';
 import { useStore, THEMES, type ThemeId } from '@/lib/store';
 import { Btn, Credits } from './ui';
 import { cn } from '@/utils/cn';
 import { importLogoFile, newProject, saveToLibrary } from '@/lib/actions';
-import { APP_NAME, APP_VERSION } from '@/lib/license';
+import { APP_NAME, APP_VERSION, isFullAccess } from '@/lib/license';
 import type { LayerKind } from '@/lib/types';
 import logoUrl from '@/assets/logo.png';
 
@@ -23,7 +23,7 @@ export function TopBar({ onAI }: { onAI: () => void }) {
   }, []);
   const toggleFs = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => s.notify('Fullscreen is not available here', 'err')); };
   const theme = THEMES.find((t) => t.id === s.theme)!;
-  const lic = s.license.state;
+  const lic = s.license.state; const full = isFullAccess(lic);
   const add = (k: LayerKind) => { s.addLayer(k); setMenu('none'); };
 
   return (
@@ -72,12 +72,13 @@ export function TopBar({ onAI }: { onAI: () => void }) {
           </div>
         )}
       </div>
+      <Btn title="Plugins — add materials, logos & effects from a file (إضافات)" onClick={() => s.setModal('plugins')}><Puzzle size={15} /></Btn>
       <Btn onClick={onAI} title="AI Style Assistant"><Sparkles size={15} />AI</Btn>
       <Btn variant="solid" onClick={() => s.setModal('export')}><Download size={14} />Export</Btn>
       <button onClick={() => s.setModal('activate')} title={s.license.message}
-        className={cn('flex items-center gap-1.5 px-2 py-1.5 rounded-md border text-[11px] transition-colors', lic === 'valid' ? 'border-emerald-600/60 text-emerald-400 hover:bg-emerald-500/10' : 'border-amber-600/60 text-amber-400 hover:bg-amber-500/10')}>
+        className={cn('flex items-center gap-1.5 px-2 py-1.5 rounded-md border text-[11px] transition-colors', lic === 'valid' ? 'border-emerald-600/60 text-emerald-400 hover:bg-emerald-500/10' : full ? 'border-sky-600/60 text-sky-400 hover:bg-sky-500/10' : 'border-amber-600/60 text-amber-400 hover:bg-amber-500/10')}>
         {lic === 'valid' ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-        <span dir="auto">تفعيل البرنامج – Activate</span>
+        <span dir="auto">{lic === 'trial' ? `تجريبي · ${s.license.trialDaysLeft} يوم · Trial` : 'تفعيل البرنامج – Activate'}</span>
       </button>
       <Btn title={fs ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFs}>{fs ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</Btn>
     </header>
@@ -100,7 +101,7 @@ export function StatusBar() {
         <span className="flex-1" />
         <span>{saved ? <>{dot('#22c55e')}Saved</> : <>{dot('var(--accent)')}Unsaved changes</>}</span>
         <span className="flex items-center gap-1"><Palette size={11} />{theme}</span>
-        <span className={license.state === 'valid' ? 'text-emerald-400' : 'text-amber-400'}>{license.state === 'valid' ? 'Licensed' : 'Unlicensed'}</span>
+        <span className={license.state === 'valid' ? 'text-emerald-400' : license.state === 'trial' ? 'text-sky-400' : 'text-amber-400'}>{license.state === 'valid' ? 'Licensed' : license.state === 'trial' ? `Trial · ${license.trialDaysLeft}d left` : 'Unlicensed'}</span>
         <span>{APP_NAME}</span>
       </div>
       <div className="border-t border-line/50 py-1"><Credits /></div>
