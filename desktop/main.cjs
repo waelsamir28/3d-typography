@@ -25,6 +25,7 @@ let win;
 function create() {
   win = new BrowserWindow({
     width: 1560, height: 940, minWidth: 1100, minHeight: 680, backgroundColor: '#07070a', title: 'ALGAMMAL 3D DESIGN STUDIO', show: false,
+    icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   Menu.setApplicationMenu(null);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Splash } from './components/Splash';
 import { TopBar, StatusBar } from './components/Chrome';
 import { Viewport } from './components/Viewport';
+import { QuickBar } from './components/QuickBar';
 import { LeftPanel, type LeftTab } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
 import { Modals } from './components/Modals';
@@ -60,9 +61,12 @@ export default function App() {
       {booted && (
         <>
           <TopBar onAI={() => setTab('ai')} />
-          <div className="flex-1 flex min-h-0">
+          <div className="flex-1 flex min-h-0 relative">
             <LeftPanel tab={tab} setTab={setTab} />
-            <Viewport />
+            <div className="relative flex-1 min-w-0 flex">
+              <Viewport />
+              <QuickBar />
+            </div>
             <RightPanel />
           </div>
           <StatusBar />

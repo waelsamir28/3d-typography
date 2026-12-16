@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import type { DeepPartial, Layer, LayerKind, ProjectData, SceneSettings } from './types';
-import { clone, merge, newLayer, uid } from './types';
+import { clone, defaultMat, merge, newLayer, uid } from './types';
 import { applyMaterialDef, applyStyleToLayer, makeDefaultProject, type MaterialDef, type SceneDef, type StyleDef } from './presets';
 import type { Tool } from './engine';
 import type { LicenseStatus } from './license';
+import type { BgDef } from './backgrounds';
 
 export type ThemeId = 'midnight' | 'titanium' | 'royal' | 'arctic' | 'cyber' | 'graphite';
 export const THEMES: { id: ThemeId; num: string; name: string; sw: [string, string, string] }[] = [
@@ -29,7 +30,7 @@ interface Store {
   past: ProjectData[]; future: ProjectData[]; saved: boolean;
   theme: ThemeId; tool: Tool; grid: boolean; autoRotate: boolean; showTemplateScene: boolean;
   modal: Modal; toast: Toast | null; license: LicenseStatus; stats: { fps: number; tris: number; draws: number };
-  userStyles: StyleDef[]; favScenes: SceneDef[]; thumbs: Record<string, string>; ready: boolean;
+  userStyles: StyleDef[]; userMaterials: MaterialDef[]; favScenes: SceneDef[]; thumbs: Record<string, string>; ready: boolean;
   fontTick: number;
   // actions
   commit: (fn: (p: ProjectData) => ProjectData, key?: string) => void;
@@ -45,8 +46,12 @@ interface Store {
   applyStyle: (s: StyleDef, withScene?: boolean) => void;
   applyMaterial: (m: MaterialDef) => void;
   applySceneDef: (s: SceneDef) => void;
+  applyBackgroundDef: (b: BgDef) => void;
   saveUserStyle: (name: string, includeScene: boolean) => void;
   deleteUserStyle: (id: string) => void;
+  saveUserMaterial: (name: string) => void;
+  saveUserMaterialImage: (name: string, dataUrl: string) => void;
+  deleteUserMaterial: (id: string) => void;
   saveFavScene: (name: string) => void;
   deleteFavScene: (id: string) => void;
   undo: () => void; redo: () => void;
@@ -57,14 +62,14 @@ interface Store {
   setThumb: (id: string, url: string) => void; setReady: () => void; markSaved: () => void; bumpFonts: () => void;
 }
 
-const isGeo = (l: Layer) => l.kind === 'text' || l.kind === 'shape' || l.kind === 'object';
+const isGeo = (l: Layer) => l.kind === 'text' || l.kind === 'shape' || l.kind === 'object' || l.kind === 'logo';
 
 const initial = makeDefaultProject();
 export const useStore = create<Store>((set, get) => ({
   project: initial, selectedId: initial.layers[0].id, past: [], future: [], saved: true,
   theme: (localStorage.getItem('alg.theme') as ThemeId) || 'midnight', tool: 'orbit', grid: false, autoRotate: false, showTemplateScene: true,
   modal: 'none', toast: null, license: { state: 'none', message: '' }, stats: { fps: 0, tris: 0, draws: 0 },
-  userStyles: load<StyleDef[]>('alg.userStyles', []), favScenes: load<SceneDef[]>('alg.favScenes', []), thumbs: {}, ready: false, fontTick: 0,
+  userStyles: load<StyleDef[]>('alg.userStyles', []), userMaterials: load<MaterialDef[]>('alg.userMaterials', []), favScenes: load<SceneDef[]>('alg.favScenes', []), thumbs: {}, ready: false, fontTick: 0,
 
   commit: (fn, key) => {
     const cur = get().project; const next = fn(cur); if (next === cur) return;
@@ -81,6 +86,7 @@ export const useStore = create<Store>((set, get) => ({
     const base: DeepPartial<Layer> = kind === 'text' ? { name: `Text ${n}`, text: { text: 'NEW TEXT', size: 1 }, pos: [0, -2, 0] }
       : kind === 'object' ? { name: `3D Object ${n}`, pos: [3.5, 0.5, 0], scale: [0.8, 0.8, 0.8] }
       : kind === 'shape' ? { name: `Shape ${n}`, pos: [0, 0, -0.8], scale: [3, 3, 1] }
+      : kind === 'logo' ? { name: `Logo ${n}`, pos: [0, 0, 0.4], text: { size: 1.2 } }
       : kind === 'decoration' ? { name: `Decoration ${n}`, pos: [0, 0.5, 1.5] }
       : { name: `Light ${n}`, pos: [-3, 3, 4] };
     const l = newLayer(kind, merge(base, over ?? {}));
@@ -124,6 +130,10 @@ export const useStore = create<Store>((set, get) => ({
     get().commit((p) => ({ ...p, scene: merge(p.scene, s.scene as unknown) }), 'scenedef');
     get().notify(`Scene: ${s.scene.name ?? ''}`, 'ok');
   },
+  applyBackgroundDef: (b) => {
+    get().commit((p) => ({ ...p, scene: { ...p.scene, bg: { ...b.bg }, bgVisible: true } }), 'bgdef');
+    get().notify(`Background: ${b.name}`, 'ok');
+  },
   saveUserStyle: (name, includeScene) => {
     const t = get().targetLayer(); if (!t) return;
     const sc = get().project.scene;
@@ -135,6 +145,23 @@ export const useStore = create<Store>((set, get) => ({
     const list = [...get().userStyles, st]; save('alg.userStyles', list); set({ userStyles: list }); get().notify(`Style "${name}" saved to library`, 'ok');
   },
   deleteUserStyle: (id) => { const list = get().userStyles.filter((s) => s.id !== id); save('alg.userStyles', list); set({ userStyles: list }); },
+  saveUserMaterial: (name) => {
+    const t = get().targetLayer(); if (!t) { get().notify('Select a text / logo layer first', 'err'); return; }
+    const m: MaterialDef = { id: 'usermat-' + uid(), name, mat: clone(t.mat) };
+    const list = [...get().userMaterials, m]; save('alg.userMaterials', list); set({ userMaterials: list });
+    get().notify(`Material "${name}" saved to your library`, 'ok');
+  },
+  saveUserMaterialImage: (name, dataUrl) => {
+    const m: MaterialDef = {
+      id: 'usermat-' + uid(), name,
+      mat: { ...clone(defaultMat()), texture: 'none', customAlbedo: dataUrl, faceColor: '#ffffff', sideColor: '#d8d8d8', rimColor: '#ffffff', metalness: 0.0, roughness: 0.55, clearcoat: 0.2 },
+    };
+    const list = [...get().userMaterials, m]; save('alg.userMaterials', list); set({ userMaterials: list });
+    const t = get().targetLayer();
+    if (t) get().commit((p) => ({ ...p, layers: p.layers.map((l) => (l.id === t.id ? { ...l, mat: { ...merge(defaultMat(), m.mat) } } : l)) }), 'usermat');
+    get().notify(`Material "${name}" created from image${t ? ' and applied' : ''}`, 'ok');
+  },
+  deleteUserMaterial: (id) => { const list = get().userMaterials.filter((m) => m.id !== id); save('alg.userMaterials', list); set({ userMaterials: list }); },
   saveFavScene: (name) => {
     const sc = clone(get().project.scene); sc.name = name;
     const list = [...get().favScenes, { id: 'fav-' + uid(), name, scene: sc as unknown as DeepPartial<SceneSettings> }];

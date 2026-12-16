@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { startBoot } from '@/lib/bootstrap';
+import logoUrl from '@/assets/logo.png';
 import { useStore } from '@/lib/store';
 import { Credits } from './ui';
 import { cn } from '@/utils/cn';
@@ -9,7 +10,7 @@ const STAGES = ['Initializing 3D Engine', 'Loading Materials & Presets', 'Prepar
 export function Splash({ onDone }: { onDone: () => void }) {
   const [pct, setPct] = useState(0); const [label, setLabel] = useState(STAGES[0]);
   const [err, setErr] = useState<string | null>(null); const [leaving, setLeaving] = useState(false);
-  const logo = useStore((s) => s.thumbs['logo']);
+  const logo3d = useStore((s) => s.thumbs['applogo3d']);
 
   useEffect(() => {
     let alive = true;
@@ -28,17 +29,22 @@ export function Splash({ onDone }: { onDone: () => void }) {
       <div className="absolute inset-0 pointer-events-none opacity-[.07]" style={{ backgroundImage: 'linear-gradient(#d4af37 1px, transparent 1px), linear-gradient(90deg, #d4af37 1px, transparent 1px)', backgroundSize: '56px 56px', maskImage: 'radial-gradient(ellipse at center, #000 10%, transparent 70%)' }} />
       <div />
       <div className="relative flex flex-col items-center w-full px-6">
-        <div className="relative w-full max-w-[760px] aspect-[1000/340] flex items-center justify-center">
-          {logo ? (
-            <div className="logo-in relative w-full h-full overflow-hidden" style={{ maskImage: 'radial-gradient(ellipse at center, #000 55%, transparent 92%)' }}>
-              <img src={logo} alt="ALGAMMAL 3D DESIGN" className="w-full h-full object-contain" draggable={false} />
-              <div className="shine-bar" />
-            </div>
-          ) : (
-            <div className="logo-in text-center"><div className="gold-text text-[64px] leading-none font-black tracking-wider" style={{ fontFamily: 'Impact, Anton, sans-serif' }}>ALGAMMAL</div><div className="text-[#d9c28a] tracking-[.5em] text-sm mt-2">3D DESIGN STUDIO</div></div>
-          )}
+        <div className="relative w-full max-w-[560px] aspect-square flex items-center justify-center" style={{ perspective: '900px' }}>
+          {/* soft volumetric glow behind the logo */}
+          <div className="absolute inset-[14%] rounded-full blur-3xl opacity-60 pointer-events-none" style={{ background: 'radial-gradient(circle at 50% 45%, rgba(255,90,102,.45), rgba(255,178,80,.22) 45%, transparent 72%)' }} />
+          <div className="logo3d-float relative w-[86%] h-[86%] flex items-center justify-center">
+            {logo3d ? (
+              <img src={logo3d} alt="ALGAMMAL 3D DESIGN STUDIO" className="w-full h-full object-contain logo-in drop-shadow-[0_24px_40px_rgba(0,0,0,.65)]" draggable={false} />
+            ) : (
+              <img src={logoUrl} alt="ALGAMMAL 3D DESIGN STUDIO" className="w-[78%] h-[78%] object-contain logo-in drop-shadow-[0_24px_40px_rgba(0,0,0,.65)]" draggable={false} />
+            )}
+            <div className="shine-bar" />
+          </div>
+          {/* floor reflection */}
+          <div className="absolute left-1/2 -translate-x-1/2 bottom-[3%] w-[62%] h-[10%] rounded-[50%] blur-xl opacity-70 pointer-events-none" style={{ background: 'radial-gradient(ellipse at center, rgba(255,90,102,.45), transparent 70%)' }} />
         </div>
-        <div className="fade-up text-[11px] tracking-[.35em] uppercase text-[#a8956a] mt-2" style={{ animationDelay: '.5s' }}>Professional 3D Typography &amp; Graphic Design Engine</div>
+        <div className="fade-up text-[16px] tracking-[.3em] font-bold gold-text mt-3" style={{ animationDelay: '.45s' }}>ALGAMMAL 3D DESIGN STUDIO</div>
+        <div className="fade-up text-[11px] tracking-[.35em] uppercase text-[#a8956a] mt-1.5" style={{ animationDelay: '.6s' }}>Professional 3D Typography &amp; Graphic Design Engine</div>
 
         <div className="w-full max-w-[460px] mt-9 fade-up" style={{ animationDelay: '.7s' }}>
           <div className="flex justify-between items-end mb-2">

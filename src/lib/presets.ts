@@ -1,6 +1,7 @@
 // Templates, styles, materials and scenes — pure configuration presets applied to live 3D text (never flat images)
 import type { DeepPartial, DeformSettings, GeoSettings, Layer, MatSettings, ProjectData, SceneSettings } from './types';
 import { EXTRA_MATERIALS, EXTRA_SCENES, EXTRA_STYLES, EXTRA_TEMPLATES } from './presetsExtra';
+import { MORE_MATERIALS, MORE_SCENES, MORE_STYLES, MORE_TEMPLATES } from './presetsMore';
 import { clone, defaultCamera, defaultDeform, defaultGeo, defaultMat, defaultScene, merge, newLayer } from './types';
 
 export interface StylePatch { mat?: Partial<MatSettings>; geo?: Partial<GeoSettings>; deform?: Partial<DeformSettings>; scene?: DeepPartial<SceneSettings>; fontId?: string }
@@ -253,7 +254,8 @@ export function makeDefaultProject(): ProjectData {
 
 export const cloneProject = (p: ProjectData) => clone(p);
 
-export const TEMPLATES: StyleDef[] = [...BASE_TEMPLATES, ...EXTRA_TEMPLATES];
-export const STYLES: StyleDef[] = [...BASE_STYLES, ...EXTRA_STYLES];
-export const MATERIALS: MaterialDef[] = [...BASE_MATERIALS, ...EXTRA_MATERIALS];
-export const SCENES: SceneDef[] = [...BASE_SCENES, ...EXTRA_SCENES];
+// 50 templates · 50 scenes · 50 built-in materials · 42 styles
+export const TEMPLATES: StyleDef[] = [...BASE_TEMPLATES, ...EXTRA_TEMPLATES, ...MORE_TEMPLATES];
+export const STYLES: StyleDef[] = [...BASE_STYLES, ...EXTRA_STYLES, ...MORE_STYLES];
+export const MATERIALS: MaterialDef[] = [...BASE_MATERIALS, ...EXTRA_MATERIALS, ...MORE_MATERIALS];
+export const SCENES: SceneDef[] = [...BASE_SCENES, ...EXTRA_SCENES, ...MORE_SCENES];

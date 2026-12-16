@@ -6,6 +6,7 @@ import { bytesToB64, download, loadBackup, loadLocal, projectFromText, projectTo
 import { allFonts, registerCustomFont } from './fonts';
 import type { ProjectData } from './types';
 import { uid } from './types';
+import { loadLogoImage, srcHash } from './logo';
 
 let currentId = uid();
 export const getCurrentId = () => currentId;
@@ -53,3 +54,36 @@ export async function importFontFile(file: File) {
 export function readFileAsDataURL(f: File): Promise<string> {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
 }
+
+/** Imports any image (transparent PNG/SVG ideal) as a new logo layer: real extruded 3D mesh from its silhouette + artwork on the face */
+export async function importLogoFile(file: File) {
+  if (!file.type.startsWith('image/')) throw new Error('Please choose an image file (PNG / WebP / SVG).');
+  const st = useStore.getState();
+  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Logo';
+  const key = name + '|' + file.size + '|' + file.lastModified;
+  const existing = st.project.layers.find((l) => l.kind === 'logo' && l.logo.name === key);
+  const src = await readFileAsDataURL(file);
+  await loadLogoImage(src);
+  if (existing) {
+    st.updateLayer(existing.id, { logo: { src }, visible: true }, 'logo');
+    st.select(existing.id);
+    st.notify(`Logo "${name}" re-linked`, 'ok');
+    return existing.id;
+  }
+  // inherit the material + extrusion of the selected design so the logo matches the scene immediately
+  const base = st.targetLayer();
+  const n = st.project.layers.filter((l) => l.kind === 'logo').length + 1;
+  const over: Parameters<typeof st.addLayer>[1] = {
+    name: `Logo ${n} · ${name}`, pos: [0, base ? base.pos[1] - 1.6 : -1.2, 0.5],
+    logo: { src, name: key, mode: '3d' },
+    text: { size: 1.1 },
+  };
+  if (base) { (over as Record<string, unknown>).mat = JSON.parse(JSON.stringify(base.mat)); (over as Record<string, unknown>).geo = JSON.parse(JSON.stringify({ ...base.geo, depth: Math.max(0.35, base.geo.depth * 0.8) })); }
+  st.addLayer('logo', over);
+  const added = useStore.getState().project.layers.at(-1);
+  if (added) useStore.getState().select(added.id);
+  st.notify(`Logo "${name}" added as a 3D object — edit it like text`, 'ok');
+  return added?.id ?? null;
+}
+
+export { srcHash };

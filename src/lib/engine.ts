@@ -10,8 +10,9 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import type { CameraState, EnvPreset, Layer, ProjectData, SceneSettings, Vec3 } from './types';
 import { buildExtruded, deformPoint, hasDeform, makeCasing, makePrimitive, makeShapes, type Built } from './geometry';
+import { getLogoImage, isLogoReady, logoAspect, logoShapes, logoTextureAsync, texCacheGet } from './logo';
 import { ensureFont, findFont, fontsAvailable, fontsRevision, layoutText, nearestWeight } from './fonts';
-import { concreteTexture, drawBackground, fadeTexture, getCustomNormal, getPattern, glowTexture, gradientTexture, marbleTexture, starTexture } from './textures';
+import { concreteTexture, drawBackground, fadeTexture, getCustomAlbedo, getCustomNormal, getPattern, glowTexture, gradientTexture, marbleTexture, starTexture } from './textures';
 
 export type Tool = 'orbit' | 'move';
 export interface EngineEvents {
@@ -48,6 +49,7 @@ const FINISH_SHADER = {
       col.rgb += (rnd(vUv * 1500.0 + time) - 0.5) * grain; gl_FragColor = col; }`,
 };
 const mulColor = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k);
+const srcTail = (s: string | null) => (s ? s.length + ':' + s.slice(-24) : '');
 function seeded(seed: number) { let a = seed >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
 
 interface LayerObj {
@@ -55,6 +57,7 @@ interface LayerObj {
   mats: THREE.MeshPhysicalMaterial[]; casingMat: THREE.MeshPhysicalMaterial;
   built?: Built; geoSig: string; matSig: string; pending: boolean; kind: Layer['kind'];
   normalTex?: THREE.Texture; roughTex?: THREE.Texture; texKey: string;
+  artMat?: THREE.MeshPhysicalMaterial; artTexKey?: string;
 }
 
 export class Engine {
@@ -275,8 +278,10 @@ export class Engine {
     if (this.composer || f.bloom.on || f.neon.on || f.ao.on || f.vignette?.on || f.grain?.on || f.aberration?.on) this.ensureComposer();
     if (this.composer) {
       const p = this.passes;
-      p.bloom.enabled = f.bloom.on; p.bloom.strength = f.bloom.strength; p.bloom.radius = f.bloom.radius; p.bloom.threshold = f.bloom.threshold;
-      p.neon.enabled = f.neon.on; p.neon.strength = f.neon.strength; p.neon.radius = f.neon.radius; p.neon.threshold = f.neon.threshold;
+      const alphaBg = !this.project?.scene.bgVisible || this.project?.scene.bg.type === 'transparent';
+      const allowGlow = !alphaBg || this.transparentExport;
+      p.bloom.enabled = f.bloom.on && allowGlow; p.bloom.strength = f.bloom.strength; p.bloom.radius = f.bloom.radius; p.bloom.threshold = f.bloom.threshold;
+      p.neon.enabled = f.neon.on && allowGlow; p.neon.strength = f.neon.strength; p.neon.radius = f.neon.radius; p.neon.threshold = f.neon.threshold;
       p.ao.enabled = f.ao.on; p.ao.blendIntensity = f.ao.intensity;
       const fu = p.finish.uniforms; fu.vig.value = f.vignette?.on ? f.vignette.strength : 0; fu.grain.value = f.grain?.on ? f.grain.strength * 0.12 : 0; fu.aber.value = f.aberration?.on ? f.aberration.strength * 0.02 : 0;
       p.finish.enabled = !!(f.vignette?.on || f.grain?.on || f.aberration?.on);
@@ -393,10 +398,23 @@ export class Engine {
     this.mirror.clear();
     this.mirror.visible = reflective && f.reflect > 0.02;
     if (this.mirror.visible) {
-      for (const lo of this.objs.values()) if (lo.group.visible && (lo.kind === 'text' || lo.kind === 'shape' || lo.kind === 'object')) {
-        const cl = lo.group.clone(true); cl.traverse((o) => { o.castShadow = false; o.receiveShadow = false; }); this.mirror.add(cl);
+      for (const lo of this.objs.values()) if (lo.group.visible && (lo.kind === 'text' || lo.kind === 'shape' || lo.kind === 'object' || lo.kind === 'logo')) {
+        const cl = lo.group.clone(true);
+        cl.traverse((o) => {
+          o.castShadow = false; o.receiveShadow = false;
+          const m = o as THREE.Mesh; if (!m.isMesh) return;
+          const orig = m.material as THREE.Material | THREE.Material[];
+          const conv = (mt: THREE.Material) => {
+            const c = mt.clone() as THREE.MeshPhysicalMaterial;
+            c.envMapIntensity = (c.envMapIntensity ?? 1) * 0.35; c.roughness = Math.max(0.3, c.roughness ?? 0.5);
+            c.transparent = true; c.opacity = (c.opacity ?? 1) * 0.42; c.depthWrite = false;
+            return c;
+          };
+          m.material = Array.isArray(orig) ? orig.map(conv) : conv(orig);
+        });
+        this.mirror.add(cl);
       }
-      this.mirror.position.y = 2 * this.floorY; this.mirror.scale.y = -1;
+      this.mirror.position.y = 2 * this.floorY - 0.001; this.mirror.scale.y = -1;
     }
   }
 
@@ -409,7 +427,7 @@ export class Engine {
   private removeObj(lo: LayerObj) {
     this.world.remove(lo.group);
     lo.mesh?.geometry.dispose(); lo.casing?.geometry.dispose();
-    lo.mats.forEach((m) => m.dispose()); lo.casingMat.dispose();
+    lo.mats.forEach((m) => m.dispose()); lo.casingMat.dispose(); lo.artMat?.dispose();
     lo.extra?.traverse((o) => { const sp = o as THREE.Sprite; (sp.material as THREE.Material | undefined)?.dispose?.(); });
   }
 
@@ -417,6 +435,7 @@ export class Engine {
     switch (l.kind) {
       case 'text': { const d = findFont(l.text.fontId); return JSON.stringify([l.text, nearestWeight(d, l.text.weight), l.geo, l.deform, fontsRevision]); }
       case 'shape': return JSON.stringify([l.shapeType, l.geo, l.deform]);
+      case 'logo': return JSON.stringify([l.logo.src?.length ?? 0, l.logo.mode, l.logo.threshold, l.logo.detail, l.logo.simplify, l.logo.smooth, l.logo.bgKey, l.geo, l.deform, l.text.size]);
       case 'object': return l.objectType;
       case 'decoration': return JSON.stringify(l.deco);
       default: return l.light.type;
@@ -427,7 +446,7 @@ export class Engine {
     lo.pending = false;
     lo.mesh?.geometry.dispose(); lo.casing?.geometry.dispose();
     if (lo.mesh) lo.group.remove(lo.mesh); if (lo.casing) lo.group.remove(lo.casing); if (lo.extra) lo.group.remove(lo.extra);
-    lo.mesh = lo.casing = lo.extra = undefined; lo.built = undefined;
+    lo.mesh = lo.casing = lo.extra = undefined; lo.built = undefined; lo.artTexKey = undefined;
     try {
       if (l.kind === 'text' || l.kind === 'shape') {
         let shapes: THREE.Shape[]; let size = 1;
@@ -443,6 +462,37 @@ export class Engine {
         const b = buildExtruded(shapes, l.geo, l.deform, size);
         lo.built = b;
         const mesh = new THREE.Mesh(b.geometry, lo.mats); mesh.castShadow = true; mesh.userData.layerId = l.id; lo.mesh = mesh; lo.group.add(mesh);
+        if (l.geo.casing) { const cm = new THREE.Mesh(makeCasing(b.geometry, l.geo.casingThickness * size), lo.casingMat); cm.userData.layerId = l.id; lo.casing = cm; lo.group.add(cm); }
+      } else if (l.kind === 'logo') {
+        const lg = l.logo;
+        if (!lg.src) return;
+        if (lg.mode === 'flat') {
+          if (!getLogoImage(lg.src, () => { if (this.project && !this.disposed) { this.sig = { ...this.sig }; this.setProject(this.project!); } })) { lo.pending = true; return; }
+          if (!lo.artMat) lo.artMat = new THREE.MeshPhysicalMaterial();
+          const asp = logoAspect(lg.src);
+          const k0 = l.text.size / 2;
+          const geo = new THREE.PlaneGeometry(2 * k0, (2 * k0) / asp);
+          const mesh = new THREE.Mesh(geo, lo.artMat);
+          mesh.castShadow = true; mesh.userData.layerId = l.id; lo.mesh = mesh; lo.group.add(mesh);
+          lo.built = { geometry: geo, width: 2 * k0, height: (2 * k0) / asp, depth: 0.01, tris: 2, contours: [] };
+          lo.artTexKey = 'flat:' + lg.src.slice(-28) + ':' + lg.src.length;
+          return;
+        }
+        const shapes = logoShapes(lg, () => { if (this.project && !this.disposed) { this.sig = { ...this.sig }; this.setProject(this.project!); } });
+        if (shapes === null) { lo.pending = true; return; }
+        if (!shapes.length) return;
+        const size = l.text.size;
+        const b = buildExtruded(shapes, l.geo, l.deform, size);
+        // logoShapes() are authored at a base of 2 units; scale to the text size so depth/bevel match text layers
+        const k = size / 2;
+        b.geometry.scale(k, k, 1);
+        b.width *= k; b.height *= k;
+        b.contours = b.contours.map((c) => c.map((p) => p.clone().multiplyScalar(k)));
+        lo.built = b;
+        const useArt = lg.artFace;
+        if (useArt && !lo.artMat) lo.artMat = new THREE.MeshPhysicalMaterial();
+        const mesh = new THREE.Mesh(b.geometry, useArt ? lo.mats[1] : lo.mats);
+        mesh.castShadow = true; mesh.userData.layerId = l.id; lo.mesh = mesh; lo.group.add(mesh);
         if (l.geo.casing) { const cm = new THREE.Mesh(makeCasing(b.geometry, l.geo.casingThickness * size), lo.casingMat); cm.userData.layerId = l.id; lo.casing = cm; lo.group.add(cm); }
       } else if (l.kind === 'object') {
         const mesh = new THREE.Mesh(makePrimitive(l.objectType), lo.mats[0]); mesh.castShadow = true; mesh.userData.layerId = l.id; lo.mesh = mesh; lo.group.add(mesh);
@@ -464,13 +514,43 @@ export class Engine {
     lo.matSig = ''; lo.texKey = '';
   }
 
+  /** 3D logo: the artwork is mapped onto the front faces (uv0 = normalised bounding box), metallic material on the extruded walls */
+  private applyLogoArt(lo: LayerObj, l: Layer, s: SceneSettings) {
+    const lg = l.logo; if (!lg.src) return;
+    if (!lo.artMat) lo.artMat = new THREE.MeshPhysicalMaterial();
+    const m = l.mat; const env = s.envIntensity; const op = m.opacity * l.opacity;
+    let am = lo.artMat;
+    if (am.map && am.map.userData.src !== lg.src) { am.map = null; }
+    const cached = texCacheGet(lg.src);
+    if (cached) { cached.userData.src = lg.src; am.map = cached; }
+    else {
+      logoTextureAsync(lg.src).then((t) => {
+        if (!t || this.disposed) return;
+        t.userData.src = lg.src;
+        const lo2 = this.objs.get(l.id); if (!lo2?.artMat) return;
+        lo2.artMat.map = t; lo2.artMat.needsUpdate = true; this.dirty = true;
+      });
+    }
+    am.color.set('#ffffff'); am.metalness = lg.mode === 'flat' ? Math.min(m.metalness, 0.35) : 0.25;
+    am.roughness = Math.max(0.12, m.roughness); am.clearcoat = Math.max(m.clearcoat, m.shine ?? 0); am.clearcoatRoughness = m.clearcoatRoughness;
+    am.envMapIntensity = m.reflection * env * 0.8; am.envMap = this.envRT?.texture ?? null;
+    am.transparent = op < 0.999 || lg.mode === 'flat'; am.opacity = op; am.side = lg.mode === 'flat' ? THREE.DoubleSide : THREE.FrontSide;
+    am.iridescence = m.iridescence; am.sheen = m.sheen; am.sheenColor.set(m.sheenColor); am.specularIntensity = m.specular;
+    am.emissive.set(m.emissive); am.emissiveIntensity = m.emissiveIntensity * 0.6;
+    am.needsUpdate = true;
+    if (lo.mesh) {
+      if (lg.mode === 'flat') lo.mesh.material = am;
+      else { lo.mesh.material = [am, lo.mats[1], lo.mats[2]]; }
+    }
+  }
+
   private updateObj(lo: LayerObj, l: Layer, idx: number) {
     lo.kind = l.kind;
     const gs = this.geoSig(l);
-    if (gs !== lo.geoSig || (lo.pending && fontsAvailable(l.text.fontId, l.text.weight))) { lo.geoSig = gs; this.rebuildGeometry(lo, l); this.setEnv(lo); }
+    if (gs !== lo.geoSig || (lo.pending && (l.kind === 'logo' ? isLogoReady(l.logo) : fontsAvailable(l.text.fontId, l.text.weight)))) { lo.geoSig = gs; this.rebuildGeometry(lo, l); this.setEnv(lo); }
     const s = this.project!.scene;
-    const ms = JSON.stringify([l.mat, l.opacity, s.envIntensity, l.geo.casing, l.geo.casingColor, l.geo.casingOpacity]);
-    if (ms !== lo.matSig) { lo.matSig = ms; this.applyMaterials(lo, l, s); }
+    const ms = JSON.stringify([l.mat, l.opacity, s.envIntensity, l.geo.casing, l.geo.casingColor, l.geo.casingOpacity, l.kind === 'logo' ? [srcTail(l.logo.src), l.logo.mode, l.logo.artFace] : 0]);
+    if (ms !== lo.matSig) { lo.matSig = ms; this.applyMaterials(lo, l, s); if (l.kind === 'logo') this.applyLogoArt(lo, l, s); }
     if (l.kind === 'light' && lo.extra) { const li = lo.extra as THREE.PointLight; li.color.set(l.light.color); li.intensity = l.light.intensity * l.opacity; }
     if (l.kind === 'decoration' && lo.extra) lo.extra.traverse((o) => { const sp = o as THREE.Sprite; if (sp.isSprite) { sp.material.color.set(l.deco.color); } });
     lo.group.position.fromArray(l.pos); lo.group.rotation.set(rad(l.rot[0]), rad(l.rot[1]), rad(l.rot[2]), 'XYZ'); lo.group.scale.fromArray(l.scale);
@@ -491,10 +571,12 @@ export class Engine {
     const rep = Math.max(0.05, m.textureScale) * 2;
     lo.normalTex?.repeat.set(rep, rep); lo.roughTex?.repeat.set(rep, rep);
     const gradMap = m.gradientOn ? gradientTexture(m.gradient, m.gradientAngle) : null;
+    const albedo = m.customAlbedo ? getCustomAlbedo(m.customAlbedo, () => { this.dirty = true; }).clone() : null;
+    if (albedo) { albedo.channel = 0; albedo.wrapS = albedo.wrapT = THREE.RepeatWrapping; albedo.needsUpdate = true; albedo.repeat.set(rep, rep); }
     const cols = [m.faceColor, m.sideColor, m.rimColor];
     lo.mats.forEach((mt, i) => {
-      mt.color.set(m.gradientOn && i !== 1 ? '#ffffff' : cols[i]);
-      mt.map = i === 1 ? null : gradMap;
+      mt.color.set(albedo ? '#ffffff' : m.gradientOn && i !== 1 ? '#ffffff' : cols[i]);
+      mt.map = albedo ?? (i === 1 ? null : gradMap);
       const sh = m.shine ?? 0; mt.metalness = m.metalness; mt.roughness = m.roughness; mt.clearcoat = Math.max(m.clearcoat, sh); mt.clearcoatRoughness = m.clearcoatRoughness * (1 - sh * 0.7);
       mt.envMapIntensity = m.reflection * env; mt.specularIntensity = m.specular;
       mt.transmission = m.transmission; mt.ior = m.ior; mt.thickness = m.thickness * 2;
@@ -515,7 +597,7 @@ export class Engine {
 
   private computeBounds() {
     const b = new THREE.Box3(); let any = false;
-    for (const lo of this.objs.values()) if (lo.group.visible && (lo.kind === 'text' || lo.kind === 'shape' || lo.kind === 'object') && lo.mesh) {
+    for (const lo of this.objs.values()) if (lo.group.visible && (lo.kind === 'text' || lo.kind === 'shape' || lo.kind === 'object' || lo.kind === 'logo') && lo.mesh) {
       lo.group.updateMatrixWorld(true); b.expandByObject(lo.group); any = true;
     }
     if (!any || b.isEmpty()) { b.set(new THREE.Vector3(-3, -1, -0.5), new THREE.Vector3(3, 1, 0.5)); }
@@ -732,7 +814,7 @@ export class Engine {
       for (const c of lo.built.contours) {
         c.forEach((p, i) => {
           v.set(p.x, p.y, zf);
-          if (hasDeform(l.deform)) deformPoint(v, l.deform, lo.built!.width, l.kind === 'text' ? l.text.size : 1);
+          if (hasDeform(l.deform)) deformPoint(v, l.deform, lo.built!.width, l.kind === 'text' || l.kind === 'logo' ? l.text.size : 1);
           v.applyMatrix4(lo.group.matrixWorld).project(this.camera);
           d += `${i ? 'L' : 'M'}${((v.x * 0.5 + 0.5) * w).toFixed(2)},${((-v.y * 0.5 + 0.5) * h).toFixed(2)}`;
         });

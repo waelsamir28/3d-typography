@@ -183,6 +183,60 @@ export function getPattern(id: TextureId): PatternSet | null {
     case 'wood': { const f = field(N, N, (_x, _y, u, v) => { const w = noise2(u, v, 3, 3, 5) * 0.6 + noise2(u, v, 8, 40, 6) * 0.3; const rings = Math.sin((v * 18 + w * 6) * Math.PI * 2) * 0.5 + 0.5; return 0.6 * rings + 0.4 * noise2(u, v, 2, 300, 9); }); ps = { normal: tex(toNormalCanvas(blurField(f, 1), 3.5)), rough: tex(toGrayCanvas(f, 0.6, 1)), strengthMul: 1 }; break; }
     case 'ripple': { const f = field(N, N, (_x, _y, u, v) => 0.5 + 0.5 * Math.sin((u * 8 + 0.6 * Math.sin(v * Math.PI * 2 * 3)) * Math.PI * 2)); ps = { normal: tex(toNormalCanvas(f, 6)), strengthMul: 1 }; break; }
     case 'weave': { const f = field(N, N, (x, y) => { const c = 64, i = Math.floor(x / c), j = Math.floor(y / c), fx = (x % c) / c, fy = (y % c) / c; return (i + j) % 2 === 0 ? Math.pow(Math.sin(Math.PI * fy), 0.8) * (0.7 + 0.3 * Math.sin(Math.PI * fx)) : Math.pow(Math.sin(Math.PI * fx), 0.8) * (0.7 + 0.3 * Math.sin(Math.PI * fy)); }); ps = { normal: tex(toNormalCanvas(blurField(f, 1), 5)), strengthMul: 1 }; break; }
+    case 'marble': {
+      const f = field(N, N, (_x, _y, u, v) => {
+        const w = 0.55 * noise2(u, v, 4, 4, 1) + 0.3 * noise2(u, v, 8, 8, 2) + 0.15 * noise2(u, v, 16, 16, 3);
+        const vein = Math.abs(Math.sin((u * 3 + w * 4.2) * Math.PI * 2));
+        return Math.pow(1 - vein, 8) * 0.8 + 0.2 * noise2(u, v, 48, 48, 5);
+      });
+      ps = { normal: tex(toNormalCanvas(blurField(f, 1), 3.4)), rough: tex(toGrayCanvas(f, 0.5, 1)), strengthMul: 1 }; break;
+    }
+    case 'circuit': {
+      const f = field(N, N, (x, y) => {
+        const g = 32; const ix = Math.floor(x / g), iy = Math.floor(y / g); const fx = (x % g) / g, fy = (y % g) / g;
+        const r = rng(ix * 131 + iy * 17 + 7); const h = r(), v = r(), pad = r() > 0.7;
+        let d = 9;
+        if (h > 0.42) d = Math.min(d, Math.abs(fy - 0.5) * g);
+        if (v > 0.42) d = Math.min(d, Math.abs(fx - 0.5) * g);
+        if (pad) d = Math.min(d, Math.abs(Math.hypot((fx - 0.5) * g, (fy - 0.5) * g) - g * 0.24));
+        return Math.max(0, 1 - d / 2.6);
+      });
+      ps = { normal: tex(toNormalCanvas(blurField(f, 0), 8)), rough: tex(toGrayCanvas(f, 0.45, 1)), strengthMul: 1 }; break;
+    }
+    case 'honeycomb': {
+      const r = 26, hc = Math.sqrt(3) * r;
+      const f = field(N, N, (x, y) => {
+        let best = 9;
+        const col0 = Math.floor(x / (1.5 * r));
+        for (let dc = -1; dc <= 1; dc++) {
+          const col = col0 + dc; const off = (col & 1) ? hc / 2 : 0;
+          const cy0 = Math.floor((y - off) / hc);
+          for (let dr = -1; dr <= 1; dr++) {
+            const cy = (cy0 + dr) * hc + off; const cx = col * 1.5 * r;
+            const d = Math.hypot(x - cx, y - cy); if (d < best) best = d;
+          }
+        }
+        const edge = Math.abs(best - r * 0.78);
+        return Math.max(0, 1 - edge / 4.5);
+      });
+      ps = { normal: tex(toNormalCanvas(blurField(f, 1), 7)), strengthMul: 1 }; break;
+    }
+    case 'camo': {
+      const P1 = wpts(8, 71), P2 = wpts(11, 83), P3 = wpts(6, 97);
+      const f = field(N, N, (_x, _y, u, v) => {
+        const [a1] = worley(u, v, 8, P1), [a2] = worley(u, v, 11, P2), [a3] = worley(u, v, 6, P3);
+        return Math.min(1, a1 * 1.3) * 0.5 + Math.min(1, a2 * 1.4) * 0.3 + Math.min(1, a3 * 1.2) * 0.2;
+      });
+      ps = { normal: tex(toNormalCanvas(blurField(f, 1), 4)), rough: tex(toGrayCanvas(f, 0.55, 1)), strengthMul: 1 }; break;
+    }
+    case 'topo': {
+      const f = field(N, N, (_x, _y, u, v) => {
+        const n = 0.55 * noise2(u, v, 4, 4, 11) + 0.3 * noise2(u, v, 9, 9, 12) + 0.15 * noise2(u, v, 20, 20, 13);
+        const line = Math.abs(((n * 10) % 1 + 1) % 1 - 0.5);
+        return Math.pow(1 - line * 2, 3);
+      });
+      ps = { normal: tex(toNormalCanvas(blurField(f, 1), 6)), rough: tex(toGrayCanvas(f, 0.4, 1)), strengthMul: 1 }; break;
+    }
     default: { // hammered: worley dimples
       const cellsN = 12, r = rng(33); const pts: number[] = [];
       for (let i = 0; i < cellsN * cellsN; i++) pts.push(r(), r());
@@ -201,7 +255,7 @@ export function getPattern(id: TextureId): PatternSet | null {
   patternCache.set(id, ps);
   return ps;
 }
-export const PATTERN_IDS: TextureId[] = ['brushed', 'carbon', 'glitter', 'diamond', 'water', 'islamic', 'foil', 'roughgold', 'hammered', 'leather', 'wood', 'scales', 'knurl', 'sand', 'crackle', 'ripple', 'weave'];
+export const PATTERN_IDS: TextureId[] = ['brushed', 'carbon', 'glitter', 'diamond', 'water', 'islamic', 'foil', 'roughgold', 'hammered', 'leather', 'wood', 'scales', 'knurl', 'sand', 'crackle', 'ripple', 'weave', 'marble', 'circuit', 'honeycomb', 'camo', 'topo'];
 
 const customCache = new Map<string, THREE.Texture>();
 export function getCustomNormal(url: string, onLoad: () => void): THREE.Texture {
@@ -210,6 +264,18 @@ export function getCustomNormal(url: string, onLoad: () => void): THREE.Texture 
     t = new THREE.TextureLoader().load(url, () => onLoad());
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8;
     customCache.set(url, t);
+  }
+  return t;
+}
+
+const albedoCache = new Map<string, THREE.Texture>();
+/** user-supplied texture image (photo / pattern) used as the surface colour map */
+export function getCustomAlbedo(url: string, onLoad: () => void): THREE.Texture {
+  let t = albedoCache.get(url);
+  if (!t) {
+    t = new THREE.TextureLoader().load(url, () => onLoad());
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    albedoCache.set(url, t);
   }
   return t;
 }
@@ -295,22 +361,132 @@ export function fadeTexture(): THREE.CanvasTexture {
   fade = new THREE.CanvasTexture(c); return fade;
 }
 
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath(); ctx.moveTo(x + rad, y); ctx.lineTo(x + w - rad, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad); ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h); ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad); ctx.lineTo(x, y + rad); ctx.quadraticCurveTo(x, y, x + rad, y); ctx.closePath();
+}
+function poly(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, n: number, rot = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const a = rot + (i / n) * Math.PI * 2; const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.closePath();
+}
+
+/** Draws the background including up to 4 gradient stops and a decorative pattern overlay. */
 export function drawBackground(bg: BgSettings, w: number, h: number, img: HTMLImageElement | null): HTMLCanvasElement {
-  const c = document.createElement('canvas'); c.width = Math.max(2, Math.round(w)); c.height = Math.max(2, Math.round(h));
+  w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
   const ctx = c.getContext('2d')!;
+  const stops = (bg.stops && bg.stops.length >= 2 ? bg.stops : null);
+  const cols = stops ?? (bg.type === 'color' || bg.type === 'image' ? [bg.color] : [bg.color, bg.color2]);
   if (bg.type === 'gradient') {
     const a = (bg.angle * Math.PI) / 180; const dx = Math.cos(a) * w / 2, dy = Math.sin(a) * h / 2;
     const g = ctx.createLinearGradient(w / 2 - dx, h / 2 - dy, w / 2 + dx, h / 2 + dy);
-    g.addColorStop(0, bg.color); g.addColorStop(1, bg.color2); ctx.fillStyle = g;
+    cols.forEach((col, i) => g.addColorStop(cols.length === 1 ? 0 : i / (cols.length - 1), col)); ctx.fillStyle = g;
   } else if (bg.type === 'radial') {
     const g = ctx.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, Math.max(w, h) * 0.72);
-    g.addColorStop(0, bg.color); g.addColorStop(1, bg.color2); ctx.fillStyle = g;
+    cols.forEach((col, i) => g.addColorStop(cols.length === 1 ? 0 : i / (cols.length - 1), col)); ctx.fillStyle = g;
   } else ctx.fillStyle = bg.color;
   ctx.fillRect(0, 0, w, h);
+
   if (bg.type === 'image' && img && img.width) {
     const s = bg.fit === 'cover' ? Math.max(w / img.width, h / img.height) : Math.min(w / img.width, h / img.height);
     const iw = img.width * s, ih = img.height * s;
     ctx.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih);
   }
+
+  const pat = bg.pattern ?? 'none';
+  if (pat !== 'none' && pat !== undefined) {
+    const pc = bg.patternColor ?? '#ffffff';
+    const po = bg.patternOpacity ?? 0.16;
+    const sc = Math.max(0.2, bg.patternScale ?? 1);
+    const M = Math.max(w, h);
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, po)); ctx.strokeStyle = pc; ctx.fillStyle = pc; ctx.lineWidth = Math.max(1, M / 700);
+    const u = M / 14 * sc; // base cell
+    switch (pat) {
+      case 'grid': case 'hex': {
+        if (pat === 'hex') {
+          const r = u * 0.34; const hx = Math.sqrt(3) * r; const rows = Math.ceil(h / (hx / 2)) + 2, colsN = Math.ceil(w / (1.5 * r)) + 2;
+          for (let i = -2; i < colsN; i++) for (let j = -2; j < rows; j++) {
+            const cx = i * 1.5 * r, cy = j * hx + (i % 2 ? hx / 2 : 0); poly(ctx, cx, cy, r * 0.92, 6, Math.PI / 6); ctx.stroke();
+          }
+        } else {
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += u) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+          for (let y = 0; y <= h; y += u) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'dots': {
+        const step = u * 0.6, r = Math.max(1, step * 0.14);
+        for (let row = 0, y = 0; y <= h + step; y += step * 0.85, row++) for (let x = (row % 2 ? step / 2 : 0) - step; x <= w + step; x += step) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+        break;
+      }
+      case 'stripes': {
+        const step = u * 0.45;
+        ctx.beginPath();
+        for (let x = -h; x <= w + h; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x + h, h); }
+        ctx.stroke();
+        break;
+      }
+      case 'rays': {
+        const cx = w / 2, cy = h * 0.45, n = 28, R = Math.hypot(w, h);
+        for (let i = 0; i < n; i += 2) {
+          const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a0) * R, cy + Math.sin(a0) * R); ctx.lineTo(cx + Math.cos(a1) * R, cy + Math.sin(a1) * R); ctx.closePath(); ctx.fill();
+        }
+        break;
+      }
+      case 'waves': {
+        const n = 7, amp = h * 0.035 * sc;
+        for (let i = 0; i <= n; i++) {
+          const y0 = (i / n) * h;
+          ctx.beginPath();
+          for (let x = 0; x <= w; x += w / 48) {
+            const y = y0 + Math.sin((x / w) * Math.PI * 2 * 2.5 * sc + i * 0.9) * amp;
+            if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'rings': {
+        const cx = w / 2, cy = h * 0.5; const step = u * 0.42, R = Math.hypot(w, h) / 2 + step;
+        for (let r = step; r <= R; r += step) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); }
+        break;
+      }
+      case 'diamonds': {
+        const step = u * 0.5;
+        for (let y = 0, row = 0; y <= h + step; y += step * 0.7, row++) for (let x = (row % 2 ? step / 2 : 0) - step; x <= w + step; x += step) { poly(ctx, x, y, step * 0.34, 4, Math.PI / 4); ctx.stroke(); }
+        break;
+      }
+      case 'noise': {
+        const n = 2600;
+        for (let i = 0; i < n; i++) { const x = Math.random() * w, y = Math.random() * h, r = Math.random() * (u * 0.035); ctx.globalAlpha = po * (0.3 + Math.random() * 0.7); ctx.beginPath(); ctx.fillStyle = Math.random() > 0.5 ? '#ffffff' : '#000000'; ctx.arc(x, y, Math.max(0.6, r), 0, 7); ctx.fill(); }
+        break;
+      }
+      case 'bokeh': {
+        const r0 = Math.random;
+        for (let i = 0; i < 46; i++) {
+          const x = r0() * w, y = r0() * h, r = (0.03 + r0() * 0.1) * Math.min(w, h) * sc;
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, pc); g.addColorStop(0.75, pc); g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.globalAlpha = po * (0.25 + r0() * 0.75); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+        }
+        break;
+      }
+      case 'stars': {
+        for (let i = 0; i < 260; i++) {
+          const x = Math.random() * w, y = Math.random() * h, r = Math.random() * (u * 0.03) + 0.6;
+          ctx.globalAlpha = po * (0.2 + Math.random() * 0.8); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+          if (i % 9 === 0) { ctx.globalAlpha = po; ctx.beginPath(); ctx.moveTo(x - r * 4, y); ctx.lineTo(x + r * 4, y); ctx.moveTo(x, y - r * 4); ctx.lineTo(x, y + r * 4); ctx.stroke(); }
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
+  void rr;
   return c;
 }

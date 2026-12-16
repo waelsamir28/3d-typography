@@ -7,25 +7,66 @@ const urls = import.meta.glob('/node_modules/@fontsource/*/files/*-{arabic,latin
   query: '?url', import: 'default', eager: true,
 }) as Record<string, string>;
 
-export interface FontDef { id: string; name: string; pkg: string; lang: 'ar' | 'en'; weights: number[]; custom?: boolean }
+export interface FontDef { id: string; name: string; nameAr?: string; pkg: string; lang: 'ar' | 'en'; weights: number[]; custom?: boolean; style?: string }
 
+/** 25 Arabic fonts (also carry Latin glyphs) + 25 English display/body fonts = 50 bundled offline fonts */
 export const FONTS: FontDef[] = [
-  { id: 'cairo', name: 'Cairo', pkg: 'cairo', lang: 'ar', weights: [400, 700, 900] },
-  { id: 'changa', name: 'Changa', pkg: 'changa', lang: 'ar', weights: [400, 700] },
-  { id: 'lalezar', name: 'Lalezar', pkg: 'lalezar', lang: 'ar', weights: [400] },
-  { id: 'amiri', name: 'Amiri', pkg: 'amiri', lang: 'ar', weights: [400, 700] },
-  { id: 'marhey', name: 'Marhey', pkg: 'marhey', lang: 'ar', weights: [400, 700] },
-  { id: 'aref-ruqaa', name: 'Aref Ruqaa', pkg: 'aref-ruqaa', lang: 'ar', weights: [400, 700] },
-  { id: 'reem-kufi', name: 'Reem Kufi', pkg: 'reem-kufi', lang: 'ar', weights: [400, 700] },
-  { id: 'almarai', name: 'Almarai', pkg: 'almarai', lang: 'ar', weights: [400, 700] },
-  { id: 'tajawal', name: 'Tajawal', pkg: 'tajawal', lang: 'ar', weights: [400, 700, 900] },
-  { id: 'noto-kufi', name: 'Noto Kufi', pkg: 'noto-kufi-arabic', lang: 'ar', weights: [400, 700, 900] },
-  { id: 'anton', name: 'Anton', pkg: 'anton', lang: 'en', weights: [400] },
-  { id: 'bebas', name: 'Bebas Neue', pkg: 'bebas-neue', lang: 'en', weights: [400] },
-  { id: 'righteous', name: 'Righteous', pkg: 'righteous', lang: 'en', weights: [400] },
-  { id: 'cinzel', name: 'Cinzel', pkg: 'cinzel', lang: 'en', weights: [400, 700, 900] },
-  { id: 'outfit', name: 'Outfit', pkg: 'outfit', lang: 'en', weights: [400, 700, 900] },
+  // ---------- Arabic · عربي (25) ----------
+  { id: 'cairo', name: 'Cairo', nameAr: 'القاهرة', pkg: 'cairo', lang: 'ar', weights: [400, 700, 900], style: 'Modern sans' },
+  { id: 'tajawal', name: 'Tajawal', nameAr: 'تجوال', pkg: 'tajawal', lang: 'ar', weights: [400, 700, 900], style: 'Geometric sans' },
+  { id: 'almarai', name: 'Almarai', nameAr: 'المراعي', pkg: 'almarai', lang: 'ar', weights: [400, 700], style: 'Clean sans' },
+  { id: 'changa', name: 'Changa', nameAr: 'شنقا', pkg: 'changa', lang: 'ar', weights: [400, 700], style: 'Bold display' },
+  { id: 'lalezar', name: 'Lalezar', nameAr: 'لاله زار', pkg: 'lalezar', lang: 'ar', weights: [400], style: 'Heavy display' },
+  { id: 'marhey', name: 'Marhey', nameAr: 'مرحى', pkg: 'marhey', lang: 'ar', weights: [400, 700], style: 'Playful' },
+  { id: 'aref-ruqaa', name: 'Aref Ruqaa', nameAr: 'عارف رقعة', pkg: 'aref-ruqaa', lang: 'ar', weights: [400, 700], style: 'Ruqaa calligraphy' },
+  { id: 'reem-kufi', name: 'Reem Kufi', nameAr: 'ريم كوفي', pkg: 'reem-kufi', lang: 'ar', weights: [400, 700], style: 'Kufi geometric' },
+  { id: 'noto-kufi', name: 'Noto Kufi', nameAr: 'نوتو كوفي', pkg: 'noto-kufi-arabic', lang: 'ar', weights: [400, 700, 900], style: 'Kufi modern' },
+  { id: 'amiri', name: 'Amiri', nameAr: 'أميري', pkg: 'amiri', lang: 'ar', weights: [400, 700], style: 'Naskh classical' },
+  { id: 'noto-naskh', name: 'Noto Naskh', nameAr: 'نوتو نسخ', pkg: 'noto-naskh-arabic', lang: 'ar', weights: [400, 700], style: 'Naskh readable' },
+  { id: 'noto-sans-arabic', name: 'Noto Sans Arabic', nameAr: 'نوتو سانس', pkg: 'noto-sans-arabic', lang: 'ar', weights: [400, 700, 900], style: 'Neutral sans' },
+  { id: 'alexandria', name: 'Alexandria', nameAr: 'الإسكندرية', pkg: 'alexandria', lang: 'ar', weights: [400, 700, 900], style: 'Geometric' },
+  { id: 'el-messiri', name: 'El Messiri', nameAr: 'المسيري', pkg: 'el-messiri', lang: 'ar', weights: [400, 700], style: 'Elegant display' },
+  { id: 'lemonada', name: 'Lemonada', nameAr: 'ليمونادة', pkg: 'lemonada', lang: 'ar', weights: [400, 700], style: 'Rounded' },
+  { id: 'kufam', name: 'Kufam', nameAr: 'كوفام', pkg: 'kufam', lang: 'ar', weights: [400, 700, 900], style: 'Sturdy Kufi' },
+  { id: 'mada', name: 'Mada', nameAr: 'مدى', pkg: 'mada', lang: 'ar', weights: [400, 700, 900], style: 'Minimal sans' },
+  { id: 'readex-pro', name: 'Readex Pro', nameAr: 'ريدكس', pkg: 'readex-pro', lang: 'ar', weights: [400, 700], style: 'UI sans' },
+  { id: 'baloo-arabic', name: 'Baloo Bhaijaan', nameAr: 'بالو', pkg: 'baloo-bhaijaan-2', lang: 'ar', weights: [400, 700], style: 'Thick friendly' },
+  { id: 'mirza', name: 'Mirza', nameAr: 'ميرزا', pkg: 'mirza', lang: 'ar', weights: [400, 700], style: 'Nastaliq-flavoured' },
+  { id: 'lateef', name: 'Lateef', nameAr: 'لطيف', pkg: 'lateef', lang: 'ar', weights: [400, 700], style: 'Traditional' },
+  { id: 'scheherazade', name: 'Scheherazade', nameAr: 'شهرزاد', pkg: 'scheherazade-new', lang: 'ar', weights: [400, 700], style: 'Traditional Naskh' },
+  { id: 'jomhuria', name: 'Jomhuria', nameAr: 'جمهورية', pkg: 'jomhuria', lang: 'ar', weights: [400], style: 'Tall poster' },
+  { id: 'katibeh', name: 'Katibeh', nameAr: 'كاتبة', pkg: 'katibeh', lang: 'ar', weights: [400], style: 'Calligraphic' },
+  { id: 'rakkas', name: 'Rakkas', nameAr: 'رقاص', pkg: 'rakkas', lang: 'ar', weights: [400], style: 'Heavy Kufi display' },
+  // ---------- English (25) ----------
+  { id: 'anton', name: 'Anton', pkg: 'anton', lang: 'en', weights: [400], style: 'Poster impact' },
+  { id: 'bebas', name: 'Bebas Neue', pkg: 'bebas-neue', lang: 'en', weights: [400], style: 'Tall caps' },
+  { id: 'righteous', name: 'Righteous', pkg: 'righteous', lang: 'en', weights: [400], style: 'Retro rounded' },
+  { id: 'cinzel', name: 'Cinzel', pkg: 'cinzel', lang: 'en', weights: [400, 700, 900], style: 'Engraved serif' },
+  { id: 'outfit', name: 'Outfit', pkg: 'outfit', lang: 'en', weights: [400, 700, 900], style: 'Modern sans' },
+  { id: 'oswald', name: 'Oswald', pkg: 'oswald', lang: 'en', weights: [400, 700], style: 'Condensed' },
+  { id: 'playfair', name: 'Playfair Display', pkg: 'playfair-display', lang: 'en', weights: [400, 700, 900], style: 'Editorial serif' },
+  { id: 'poppins', name: 'Poppins', pkg: 'poppins', lang: 'en', weights: [400, 700, 900], style: 'Geometric sans' },
+  { id: 'montserrat', name: 'Montserrat', pkg: 'montserrat', lang: 'en', weights: [400, 700, 900], style: 'City sans' },
+  { id: 'raleway', name: 'Raleway', pkg: 'raleway', lang: 'en', weights: [400, 700, 900], style: 'Elegant sans' },
+  { id: 'roboto', name: 'Roboto', pkg: 'roboto', lang: 'en', weights: [400, 700, 900], style: 'Neutral sans' },
+  { id: 'pacifico', name: 'Pacifico', pkg: 'pacifico', lang: 'en', weights: [400], style: 'Brush script' },
+  { id: 'lobster', name: 'Lobster', pkg: 'lobster', lang: 'en', weights: [400], style: 'Bold script' },
+  { id: 'bungee', name: 'Bungee', pkg: 'bungee', lang: 'en', weights: [400], style: 'Block display' },
+  { id: 'orbitron', name: 'Orbitron', pkg: 'orbitron', lang: 'en', weights: [400, 700, 900], style: 'Sci-fi' },
+  { id: 'press-start', name: 'Press Start 2P', pkg: 'press-start-2p', lang: 'en', weights: [400], style: 'Pixel game' },
+  { id: 'russo-one', name: 'Russo One', pkg: 'russo-one', lang: 'en', weights: [400], style: 'Tech display' },
+  { id: 'black-ops', name: 'Black Ops One', pkg: 'black-ops-one', lang: 'en', weights: [400], style: 'Stencil military' },
+  { id: 'aclonica', name: 'Aclonica', pkg: 'aclonica', lang: 'en', weights: [400], style: 'Sports round' },
+  { id: 'luckiest-guy', name: 'Luckiest Guy', pkg: 'luckiest-guy', lang: 'en', weights: [400], style: 'Cartoon' },
+  { id: 'fredoka', name: 'Fredoka', pkg: 'fredoka', lang: 'en', weights: [400, 700], style: 'Soft rounded' },
+  { id: 'titan-one', name: 'Titan One', pkg: 'titan-one', lang: 'en', weights: [400], style: 'Comic heavy' },
+  { id: 'bowlby-one', name: 'Bowlby One', pkg: 'bowlby-one', lang: 'en', weights: [400], style: 'Chunky' },
+  { id: 'bangers', name: 'Bangers', pkg: 'bangers', lang: 'en', weights: [400], style: 'Comic book' },
+  { id: 'alfa-slab', name: 'Alfa Slab One', pkg: 'alfa-slab-one', lang: 'en', weights: [400], style: 'Heavy slab' },
 ];
+
+export const FONT_COUNT_AR = FONTS.filter((f) => f.lang === 'ar').length;
+export const FONT_COUNT_EN = FONTS.filter((f) => f.lang === 'en').length;
 
 const customFonts = new Map<string, FontDef>();
 export function allFonts(): FontDef[] { return [...FONTS, ...customFonts.values()]; }
@@ -109,7 +150,7 @@ export async function ensureFont(fontId: string, weight: number): Promise<void> 
   const w = nearestWeight(def, weight);
   const jobs: Promise<unknown>[] = [loadKey(fkey(def.pkg, 'latin', w), fileUrl(def.pkg, 'latin', w))];
   if (def.lang === 'ar') jobs.push(loadKey(fkey(def.pkg, 'arabic', w), fileUrl(def.pkg, 'arabic', w)));
-  else jobs.push(loadKey(fkey('cairo', 'arabic', 700), fileUrl('cairo', 'arabic', 700)));
+  else jobs.push(loadKey(fkey('cairo-arabic', 'arabic', 700), fileUrl('cairo', 'arabic', 700)));
   await Promise.all(jobs);
 }
 
@@ -125,7 +166,7 @@ export async function registerCustomFont(id: string, name: string, data: Uint8Ar
 function pick(def: FontDef, ar: boolean, weight: number): LoadedFont | undefined {
   if (def.custom) return ready.get('custom|' + def.id);
   const w = nearestWeight(def, weight);
-  if (ar) return def.lang === 'ar' ? ready.get(fkey(def.pkg, 'arabic', w)) : ready.get(fkey('cairo', 'arabic', 700));
+  if (ar) return def.lang === 'ar' ? ready.get(fkey(def.pkg, 'arabic', w)) : ready.get(fkey('cairo-arabic', 'arabic', 700));
   return ready.get(fkey(def.pkg, 'latin', w));
 }
 

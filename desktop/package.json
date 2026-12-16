@@ -22,9 +22,11 @@
     "productName": "ALGAMMAL 3D DESIGN STUDIO",
     "copyright": "جميع الحقوق محفوظة 2026 - 2027",
     "publish": null,
-    "files": ["main.cjs", "preload.cjs", "app/**"],
+    "icon": "assets/icon.ico",
+    "files": ["main.cjs", "preload.cjs", "assets/**", "app/**"],
     "directories": { "output": "release" },
     "win": {
+      "icon": "assets/icon.ico",
       "target": [
         { "target": "nsis", "arch": ["x64"] },
         { "target": "portable", "arch": ["x64"] }

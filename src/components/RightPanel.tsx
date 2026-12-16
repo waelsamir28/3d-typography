@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, Box, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Image as ImageIcon, Lightbulb, Lock, Mountain, Shapes, Sparkle, Star, Trash2, Type, Unlock, Upload, Sun, Layers as LayersIcon, Wand2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Box, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Image as ImageIcon, ImagePlus, Lightbulb, Lock, Mountain, Plus, Shapes, Sparkle, Star, Trash2, Type, Unlock, Upload, Sun, Layers as LayersIcon, Wand2 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import type { Layer, LayerKind, SceneSettings, TextureId } from '@/lib/types';
 import { allFonts, findFont, nearestWeight } from '@/lib/fonts';
 import { importFontFile, readFileAsDataURL } from '@/lib/actions';
+import { logoStats } from '@/lib/logo';
 import { ColorField, Section, Segmented, Select, Slider, Toggle, Btn, lbl } from './ui';
 import { cn } from '@/utils/cn';
 
-const KIND_ICON: Record<LayerKind, typeof Type> = { text: Type, object: Box, shape: Shapes, decoration: Star, light: Lightbulb };
+const KIND_ICON: Record<LayerKind, typeof Type> = { text: Type, object: Box, shape: Shapes, decoration: Star, light: Lightbulb, logo: ImagePlus };
 
 export function RightPanel() {
   const selectedId = useStore((s) => s.selectedId);
@@ -72,15 +73,16 @@ function LayersPanel() {
 }
 
 // ---------------- properties ----------------
-type PTab = 'text' | 'object' | 'material' | 'geo' | 'deform' | 'xform';
+type PTab = 'text' | 'object' | 'logo' | 'material' | 'geo' | 'deform' | 'xform';
 function Props() {
   const s = useStore();
   const layer = s.project.layers.find((l) => l.id === s.selectedId);
   const [tab, setTab] = useState<PTab>('text');
   const kind = layer?.kind;
   const tabs: [PTab, string][] = !layer ? [] : kind === 'text' ? [['text', 'Text'], ['material', 'Material'], ['geo', '3D'], ['deform', 'Deform'], ['xform', 'Transform']]
-    : kind === 'shape' || kind === 'object' ? [['object', kind === 'shape' ? 'Shape' : 'Object'], ['material', 'Material'], ...(kind === 'shape' ? ([['geo', '3D'], ['deform', 'Deform']] as [PTab, string][]) : []), ['xform', 'Transform']]
-      : [['object', kind === 'light' ? 'Light' : 'Decor'], ['xform', 'Transform']];
+    : kind === 'logo' ? [['logo', 'Logo'], ['material', 'Material'], ['geo', '3D'], ['deform', 'Deform'], ['xform', 'Transform']]
+      : kind === 'shape' || kind === 'object' ? [['object', kind === 'shape' ? 'Shape' : 'Object'], ['material', 'Material'], ...(kind === 'shape' ? ([['geo', '3D'], ['deform', 'Deform']] as [PTab, string][]) : []), ['xform', 'Transform']]
+        : [['object', kind === 'light' ? 'Light' : 'Decor'], ['xform', 'Transform']];
   const cur: PTab = tabs.find((t) => t[0] === tab) ? tab : (tabs[0]?.[0] ?? 'xform');
   if (!layer) return <div className="p-6 text-center text-dim text-[12px]">{s.selectedId?.startsWith('sys:') ? 'Use the Lighting / Scene tabs for system layers.' : 'Select a layer to edit its properties.'}</div>;
   const set = (patch: Parameters<typeof s.updateLayer>[1]) => s.updateLayer(layer.id, patch);
@@ -98,6 +100,7 @@ function Props() {
         {tabs.map(([id, n]) => <button key={id} onClick={() => setTab(id)} className={cn('px-3 py-1.5 text-[11px] whitespace-nowrap border-b-2', cur === id ? 'border-accent text-accent' : 'border-transparent text-dim hover:text-fg')}>{n}</button>)}
       </div>
       {cur === 'text' && <TextTab l={layer} set={set} />}
+      {cur === 'logo' && <LogoTab l={layer} set={set} />}
       {cur === 'object' && <ObjectTab l={layer} set={set} />}
       {cur === 'material' && <MaterialTab l={layer} set={set} />}
       {cur === 'geo' && <GeoTab l={layer} set={set} />}
@@ -138,6 +141,36 @@ function TextTab({ l, set }: TP) {
         <Slider label="Word spacing" value={t.wordSpacing ?? 0} min={-0.3} max={1.5} onChange={(v) => set({ text: { wordSpacing: v } })} />
         <Slider label="Letter jitter (playful tilt)" value={t.jitter ?? 0} min={0} max={1} onChange={(v) => set({ text: { jitter: v } })} hint="Random tilt & baseline per Latin letter" />
         <Select label="Letter case" value={t.textCase ?? 'none'} options={[{ value: 'none', label: 'As typed' }, { value: 'upper', label: 'UPPERCASE' }, { value: 'lower', label: 'lowercase' }]} onChange={(v) => set({ text: { textCase: v } })} />
+      </Section>
+    </>
+  );
+}
+
+function LogoTab({ l, set }: TP) {
+  const lg = l.logo; const file = useRef<HTMLInputElement>(null);
+  const stats = logoStats(lg);
+  return (
+    <>
+      <Section title="Logo — 3D object from your image">
+        <div className="flex items-center gap-2 mb-2">
+          <div className="w-16 h-16 rounded-lg border border-line checker flex items-center justify-center overflow-hidden shrink-0">{lg.src ? <img src={lg.src} alt="" className="w-full h-full object-contain" /> : <ImagePlus size={18} className="text-dim" />}</div>
+          <div className="flex-1 min-w-0">
+            <input ref={file} type="file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { const src = await readFileAsDataURL(f); set({ logo: { src, name: f.name + '|' + f.size + '|' + f.lastModified } }); } e.target.value = ''; }} />
+            <Btn variant="outline" className="w-full mb-1.5" onClick={() => file.current?.click()}><Upload size={12} />{lg.src ? 'Replace image' : 'Choose logo image'}</Btn>
+            <div className="text-[10px] text-dim leading-snug">Transparent PNG / WebP / SVG gives the cleanest 3D silhouette. White or dark backgrounds are also detected automatically.</div>
+          </div>
+        </div>
+        <Segmented value={lg.mode} onChange={(v) => set({ logo: { mode: v } })} options={[{ value: '3d', label: '3D solid (extruded)' }, { value: 'flat', label: 'Flat card' }]} />
+        {lg.mode === '3d' && <Toggle label="Keep artwork colours on the front face" value={lg.artFace} onChange={(v) => set({ logo: { artFace: v } })} hint="Off = pure metallic / material look, using the material below" />}
+        <Select label="Background separation" value={lg.bgKey} options={[{ value: 'auto', label: 'Auto detect' }, { value: 'alpha', label: 'Use transparency (alpha)' }, { value: 'white', label: 'Remove white background' }, { value: 'dark', label: 'Remove dark background' }]} onChange={(v) => set({ logo: { bgKey: v } })} />
+        <Slider label="Logo size" value={l.text.size} min={0.2} max={4} onChange={(v) => set({ text: { size: v } })} />
+        {lg.mode === '3d' && <>
+          <Slider label="Silhouette threshold" value={lg.threshold} min={0.05} max={0.95} onChange={(v) => set({ logo: { threshold: v } })} hint="Higher = keeps only stronger (more opaque) parts of the image" />
+          <Slider label="Edge detail" value={lg.detail} min={64} max={420} step={1} onChange={(v) => set({ logo: { detail: v } })} hint="Grid resolution used to trace the silhouette (higher = finer details, slower)" />
+          <Slider label="Simplify" value={lg.simplify} min={0} max={1} onChange={(v) => set({ logo: { simplify: v } })} hint="Removes tiny jaggies — lower keeps more detail" />
+          <Slider label="Smooth outline" value={lg.smooth} min={0} max={1} onChange={(v) => set({ logo: { smooth: v } })} hint="Rounds corners of the traced outline" />
+          {stats && <div className="text-[10px] text-dim">Traced: <b className="text-fg">{stats.parts}</b> parts · <b className="text-fg">{stats.holes}</b> holes — edit extrusion & material in the 3D / Material tabs.</div>}
+        </>}
       </Section>
     </>
   );
@@ -222,10 +255,31 @@ function MaterialTab({ l, set }: TP) {
         <Select label="Texture" value={m.texture} options={TEXTURES} onChange={(v) => sm({ texture: v })} />
         <Slider label="Scale" value={m.textureScale} min={0.2} max={6} onChange={(v) => sm({ textureScale: v })} />
         <Slider label="Strength" value={m.textureStrength} min={0} max={2} onChange={(v) => sm({ textureStrength: v })} />
-        <input ref={nm} type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) sm({ texture: 'custom', customNormal: await readFileAsDataURL(f) }); e.target.value = ''; }} />
-        <Btn variant="outline" className="w-full" onClick={() => nm.current?.click()}><Upload size={13} />Upload normal map image</Btn>
+        <input ref={nm} type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) sm({ customAlbedo: await readFileAsDataURL(f) }); e.target.value = ''; }} />
+        <Btn variant="outline" className="w-full" onClick={() => nm.current?.click()}><Upload size={13} />Upload texture image (colour / pattern)</Btn>
+        {(m.customAlbedo) && (
+          <div className="flex gap-1.5 mt-1.5">
+            <span className="w-9 h-9 rounded border border-line shrink-0" style={{ backgroundImage: `url(${m.customAlbedo})`, backgroundSize: 'cover' }} />
+            <Btn variant="outline" className="flex-1" onClick={() => sm({ customAlbedo: null })}>Remove texture image</Btn>
+          </div>
+        )}
       </Section>
+      <SaveMaterialBlock />
     </>
+  );
+}
+
+function SaveMaterialBlock() {
+  const s = useStore(); const [name, setName] = useState('');
+  const save = () => { const n = name.trim(); if (!n) { s.notify('Type a name for your material', 'err'); return; } s.saveUserMaterial(n); setName(''); };
+  return (
+    <Section title="Save as my material" open={false}>
+      <div className="text-[10px] text-dim mb-2 leading-relaxed">Save the selected layer's material to your personal library — reuse it on any text or logo in one click (left <b className="text-fg">Materials</b> tab).</div>
+      <div className="flex gap-1.5">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Material name…" className="flex-1 min-w-0 bg-panel2 border border-line rounded px-2 py-1 text-[11.5px] outline-none focus:border-accent" />
+        <Btn variant="solid" onClick={save}><Plus size={12} />Add</Btn>
+      </div>
+    </Section>
   );
 }
 
@@ -368,16 +422,33 @@ function SceneTab() {
     <>
       <Section title={`Background · ${sc.name}`}>
         <Segmented value={bg.type} onChange={(v) => u({ bg: { type: v }, bgVisible: true })} options={[{ value: 'color', label: 'Color' }, { value: 'gradient', label: 'Linear' }, { value: 'radial', label: 'Radial' }, { value: 'image', label: 'Image' }, { value: 'transparent', label: 'None' }]} />
-        {bg.type !== 'transparent' && bg.type !== 'image' && <ColorField label={bg.type === 'color' ? 'Colour' : bg.type === 'radial' ? 'Centre' : 'Colour 1'} value={bg.color} onChange={(v) => u({ bg: { color: v } })} />}
-        {(bg.type === 'gradient' || bg.type === 'radial') && <ColorField label={bg.type === 'radial' ? 'Edge' : 'Colour 2'} value={bg.color2} onChange={(v) => u({ bg: { color2: v } })} />}
-        {bg.type === 'gradient' && <Slider label="Gradient angle" value={bg.angle} min={0} max={360} step={1} unit="°" onChange={(v) => u({ bg: { angle: v } })} />}
+        {bg.type !== 'transparent' && bg.type !== 'image' && (() => {
+          const stops = bg.stops && bg.stops.length >= 2 ? bg.stops : [bg.color, bg.color2];
+          const setStops = (arr: string[]) => u({ bg: { stops: arr, color: arr[0], color2: arr[arr.length - 1] } });
+          return <>
+            <div className={lbl + ' mb-1'}>Colour stops ({stops.length}) — 4-stop gradient ready</div>
+            {stops.map((c, i) => <ColorField key={i} label={i === 0 ? (bg.type === 'radial' ? 'Centre' : 'Stop 1') : i === stops.length - 1 ? (bg.type === 'radial' ? 'Edge' : `Stop ${i + 1}`) : `Stop ${i + 1}`} value={c} onChange={(v) => { const a = [...stops]; a[i] = v; setStops(a); }} />)}
+            <div className="flex gap-1.5 mb-2">
+              <Btn variant="outline" className="flex-1" disabled={stops.length >= 4} onClick={() => setStops([...stops.slice(0, -1), stops[Math.max(0, stops.length - 2)], stops[stops.length - 1]])}>+ Add stop</Btn>
+              <Btn variant="outline" className="flex-1" disabled={stops.length <= 2} onClick={() => setStops(stops.length === 3 ? [stops[0], stops[2]] : [stops[0], stops[2], stops[3]])}>− Remove stop</Btn>
+              <Btn variant="outline" onClick={() => u({ bg: { stops: undefined } })}>Reset</Btn>
+            </div>
+            {bg.type === 'gradient' && <Slider label="Gradient angle" value={bg.angle} min={0} max={360} step={1} unit="°" onChange={(v) => u({ bg: { angle: v } })} />}
+            <Select label="Pattern overlay" value={bg.pattern ?? 'none'} options={[{ value: 'none', label: 'None' }, { value: 'grid', label: 'Grid' }, { value: 'dots', label: 'Dots (halftone)' }, { value: 'stripes', label: 'Diagonal stripes' }, { value: 'rays', label: 'Sunburst rays' }, { value: 'waves', label: 'Waves' }, { value: 'rings', label: 'Rings' }, { value: 'diamonds', label: 'Diamonds' }, { value: 'hex', label: 'Hexagons' }, { value: 'stars', label: 'Stars' }, { value: 'bokeh', label: 'Bokeh' }, { value: 'noise', label: 'Film grain' }]} onChange={(v) => u({ bg: { pattern: v } })} />
+            {(bg.pattern ?? 'none') !== 'none' && <>
+              <ColorField label="Pattern colour" value={bg.patternColor ?? '#ffffff'} onChange={(v) => u({ bg: { patternColor: v } })} />
+              <Slider label="Pattern opacity" value={bg.patternOpacity ?? 0.16} min={0} max={1} onChange={(v) => u({ bg: { patternOpacity: v } })} />
+              <Slider label="Pattern scale" value={bg.patternScale ?? 1} min={0.3} max={3} onChange={(v) => u({ bg: { patternScale: v } })} />
+            </>}
+          </>;
+        })()}
         {bg.type === 'image' && <>
           <input ref={img} type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) u({ bg: { type: 'image', image: await readFileAsDataURL(f) } }); e.target.value = ''; }} />
           <Btn variant="outline" className="w-full mb-2" onClick={() => img.current?.click()}><Upload size={13} />{bg.image ? 'Replace image' : 'Upload background image'}</Btn>
           <Select label="Fit" value={bg.fit} options={['cover', 'contain']} onChange={(v) => u({ bg: { fit: v } })} />
           <ColorField label="Letterbox colour" value={bg.color} onChange={(v) => u({ bg: { color: v } })} />
         </>}
-        {row(<Btn variant="outline" className="w-full" onClick={() => u({ bg: { type: 'transparent' } })}><Wand2 size={13} />Remove background</Btn>)}
+        {row(<Btn variant="outline" className="w-full" onClick={() => u({ bg: { type: 'transparent' }, bgVisible: false })}><Wand2 size={13} />Remove background (transparent PNG)</Btn>)}
       </Section>
       <Section title="Floor & reflections">
         <Select label="Floor" value={sc.floor.type} options={[{ value: 'none', label: 'None' }, { value: 'shadow', label: 'Shadow catcher' }, { value: 'glossy', label: 'Glossy reflective' }, { value: 'marble', label: 'Marble' }, { value: 'concrete', label: 'Concrete' }, { value: 'podium', label: 'Gold podium' }] as { value: SceneSettings['floor']['type']; label: string }[]} onChange={(v) => u({ floor: { type: v } })} />

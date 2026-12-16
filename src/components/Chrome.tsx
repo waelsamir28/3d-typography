@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Box, ChevronDown, Download, FilePlus2, FolderOpen, Layers, Maximize2, Minimize2, Palette, Plus, Redo2, Save, ShieldCheck, ShieldAlert, Sparkles, Type, Undo2, Wand2, Lightbulb, Shapes, Star } from 'lucide-react';
+import { Box, ChevronDown, Download, FilePlus2, FolderOpen, ImagePlus, Layers, Maximize2, Minimize2, Palette, Plus, Redo2, Save, ShieldCheck, ShieldAlert, Sparkles, Type, Undo2, Upload, Wand2, Lightbulb, Shapes, Star } from 'lucide-react';
 import { useStore, THEMES, type ThemeId } from '@/lib/store';
 import { Btn, Credits } from './ui';
 import { cn } from '@/utils/cn';
-import { newProject, saveToLibrary } from '@/lib/actions';
+import { importLogoFile, newProject, saveToLibrary } from '@/lib/actions';
 import { APP_NAME, APP_VERSION } from '@/lib/license';
 import type { LayerKind } from '@/lib/types';
+import logoUrl from '@/assets/logo.png';
 
 export function TopBar({ onAI }: { onAI: () => void }) {
   const s = useStore();
   const [fs, setFs] = useState(!!document.fullscreenElement);
   const [menu, setMenu] = useState<'none' | 'add' | 'theme'>('none');
   const ref = useRef<HTMLDivElement>(null);
+  const logoFile = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const f = () => setFs(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', f);
@@ -27,7 +29,7 @@ export function TopBar({ onAI }: { onAI: () => void }) {
   return (
     <header ref={ref} className="h-11 shrink-0 flex items-center gap-1 px-2 bg-panel border-b border-line relative z-30">
       <div className="flex items-center gap-2 pr-3 mr-1 border-r border-line">
-        <div className="w-7 h-7 rounded-md flex items-center justify-center font-black text-[11px] text-onaccent shadow-[0_0_12px_var(--glow)]" style={{ background: 'linear-gradient(135deg,var(--accent2),var(--accent))' }}>3D</div>
+        <img src={logoUrl} alt="ALGAMMAL 3D" draggable={false} className="w-8 h-8 object-contain drop-shadow-[0_0_8px_var(--glow)]" />
         <div className="leading-tight hidden xl:block"><div className="text-[11px] font-bold tracking-wider text-accent">ALGAMMAL 3D DESIGN</div><div className="text-[9px] text-dim tracking-[.25em]">STUDIO · v{APP_VERSION}</div></div>
       </div>
       <Btn title="New project" onClick={() => newProject()}><FilePlus2 size={15} /></Btn>
@@ -41,9 +43,12 @@ export function TopBar({ onAI }: { onAI: () => void }) {
         <Btn variant="outline" onClick={() => setMenu(menu === 'add' ? 'none' : 'add')}><Plus size={14} />Add Layer<ChevronDown size={12} /></Btn>
         {menu === 'add' && (
           <div className="absolute top-full left-0 mt-1 w-44 bg-panel border border-line rounded-lg shadow-2xl p-1 z-50">
-            {([['text', 'Text', Type], ['object', '3D Object', Box], ['shape', 'Shape', Shapes], ['decoration', 'Decoration', Star], ['light', 'Light', Lightbulb]] as const).map(([k, n, I]) => (
+            {([['text', 'Text', Type], ['logo', 'Logo (image → 3D)', ImagePlus], ['object', '3D Object', Box], ['shape', 'Shape', Shapes], ['decoration', 'Decoration', Star], ['light', 'Light', Lightbulb]] as const).map(([k, n, I]) => (
               <button key={k} onClick={() => add(k)} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-[12px] hover:bg-panel2 hover:text-accent text-left"><I size={14} />{n}</button>
             ))}
+            <div className="h-px bg-line my-1" />
+            <input ref={logoFile} type="file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { await importLogoFile(f); } catch (er) { useStore.getState().notify(String((er as Error).message ?? er), 'err'); } } e.target.value = ''; setMenu('none'); }} />
+            <button onClick={() => logoFile.current?.click()} className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-[12px] hover:bg-panel2 hover:text-accent text-left text-accent"><Upload size={14} />Import logo with no background…</button>
           </div>
         )}
       </div>

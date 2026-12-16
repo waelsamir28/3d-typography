@@ -2,7 +2,8 @@
 export type Vec3 = [number, number, number];
 
 export type TextureId =
-  | 'none' | 'brushed' | 'carbon' | 'glitter' | 'diamond' | 'water' | 'islamic' | 'foil' | 'roughgold' | 'hammered' | 'leather' | 'wood' | 'scales' | 'knurl' | 'sand' | 'crackle' | 'ripple' | 'weave' | 'custom';
+  | 'none' | 'brushed' | 'carbon' | 'glitter' | 'diamond' | 'water' | 'islamic' | 'foil' | 'roughgold' | 'hammered' | 'leather' | 'wood' | 'scales' | 'knurl' | 'sand' | 'crackle' | 'ripple' | 'weave'
+  | 'marble' | 'circuit' | 'honeycomb' | 'camo' | 'topo' | 'custom';
 
 export interface MatSettings {
   faceColor: string; sideColor: string; rimColor: string;
@@ -13,6 +14,7 @@ export interface MatSettings {
   emissive: string; emissiveIntensity: number; sideGlow: number;
   texture: TextureId; textureScale: number; textureStrength: number;
   customNormal: string | null;
+  customAlbedo: string | null;
   sheen: number; sheenColor: string; sheenRoughness: number; anisotropy: number; anisotropyRotation: number;
   specularTint: string; dispersion: number; tint: string; tintDistance: number; shine: number;
 }
@@ -36,29 +38,38 @@ export interface TextSettings {
   wordSpacing: number; jitter: number; textCase: 'none' | 'upper' | 'lower';
 }
 
-export type LayerKind = 'text' | 'object' | 'shape' | 'decoration' | 'light';
+export type LayerKind = 'text' | 'object' | 'shape' | 'decoration' | 'light' | 'logo';
 export type ObjectType = 'sphere' | 'torus' | 'box' | 'knot' | 'icosa' | 'cone' | 'cylinder' | 'gem';
 export type ShapeType = 'rect' | 'rounded' | 'circle' | 'star' | 'heart' | 'hexagon' | 'badge' | 'diamond';
 export type DecoType = 'sparkles' | 'stars' | 'bokeh' | 'dust';
 
 export interface DecoSettings { type: DecoType; count: number; spread: number; size: number; color: string; seed: number }
 export interface LightLayerSettings { type: 'point' | 'spot'; color: string; intensity: number }
+export interface LogoSettings {
+  src: string | null; name: string;
+  mode: '3d' | 'flat';            // 3d = real extruded mesh from the transparent silhouette, flat = textured card
+  threshold: number; detail: number; simplify: number; smooth: number;
+  artFace: boolean;               // 3d mode: keep the artwork colours on the front face, extruded metallic sides
+  bgKey: 'auto' | 'alpha' | 'white' | 'dark'; // how the silhouette is separated from the background
+}
 
 export interface Layer {
   id: string; kind: LayerKind; name: string;
   visible: boolean; locked: boolean; opacity: number;
   pos: Vec3; rot: Vec3; scale: Vec3;
   text: TextSettings; geo: GeoSettings; deform: DeformSettings; mat: MatSettings;
-  objectType: ObjectType; shapeType: ShapeType; deco: DecoSettings; light: LightLayerSettings;
+  objectType: ObjectType; shapeType: ShapeType; deco: DecoSettings; light: LightLayerSettings; logo: LogoSettings;
   styleId?: string;
 }
 
 export interface LightDef { on: boolean; intensity: number; color: string; pos: Vec3; size: number }
 export type ToneId = 'neutral' | 'aces' | 'agx' | 'cineon' | 'linear';
 export interface BloomDef { on: boolean; strength: number; radius: number; threshold: number }
+export type BgPattern = 'none' | 'grid' | 'dots' | 'stripes' | 'rays' | 'waves' | 'rings' | 'noise' | 'bokeh' | 'stars' | 'diamonds' | 'hex';
 export interface BgSettings {
   type: 'color' | 'gradient' | 'radial' | 'image' | 'transparent';
   color: string; color2: string; angle: number; image: string | null; fit: 'cover' | 'contain';
+  stops?: string[]; pattern?: BgPattern; patternColor?: string; patternOpacity?: number; patternScale?: number;
 }
 export type EnvPreset = 'studio' | 'luxury' | 'cool' | 'neon' | 'crystal' | 'white' | 'dark' | 'tunnel' | 'warm';
 export type Decor = 'none' | 'tunnel' | 'abstract' | 'cyber' | 'crystal' | 'stars' | 'spotlight';
@@ -114,7 +125,7 @@ export const defaultMat = (): MatSettings => ({
   reflection: 1.6, opacity: 1, transmission: 0, ior: 1.5, thickness: 0.6,
   specular: 1, iridescence: 0,
   emissive: '#000000', emissiveIntensity: 0, sideGlow: 0.5,
-  texture: 'none', textureScale: 1, textureStrength: 0.6, customNormal: null,
+  texture: 'none', textureScale: 1, textureStrength: 0.6, customNormal: null, customAlbedo: null,
   sheen: 0, sheenColor: '#ffffff', sheenRoughness: 0.5, anisotropy: 0, anisotropyRotation: 0,
   specularTint: '#ffffff', dispersion: 0, tint: '#ffffff', tintDistance: 0, shine: 0,
 });
@@ -127,13 +138,16 @@ export const defaultGeo = (): GeoSettings => ({
 export const defaultDeform = (): DeformSettings => ({
   bend: 0, skew: 0, wave: 0, waveFreq: 1.2, twist: 0, flag: 0, bulge: 0, perspective: 0,
 });
+export const defaultLogo = (): LogoSettings => ({
+  src: null, name: '', mode: '3d', threshold: 0.5, detail: 224, simplify: 0.35, smooth: 0.5, artFace: true, bgKey: 'auto',
+});
 export const defaultText = (): TextSettings => ({
   text: 'ALG 3D DESIGN', fontId: 'anton', size: 1.5, weight: 400, letterSpacing: 0.02,
   lineHeight: 1.1, align: 'center', width: 1, height: 1, wordSpacing: 0, jitter: 0, textCase: 'none',
 });
 
 export function newLayer(kind: LayerKind, over: DeepPartial<Layer> = {}): Layer {
-  const names: Record<LayerKind, string> = { text: 'Text', object: '3D Object', shape: 'Shape', decoration: 'Decoration', light: 'Light' };
+  const names: Record<LayerKind, string> = { text: 'Text', object: '3D Object', shape: 'Shape', decoration: 'Decoration', light: 'Light', logo: 'Logo' };
   const base: Layer = {
     id: uid(), kind, name: names[kind], visible: true, locked: false, opacity: 1,
     pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1],
@@ -141,6 +155,7 @@ export function newLayer(kind: LayerKind, over: DeepPartial<Layer> = {}): Layer 
     objectType: 'sphere', shapeType: 'rounded',
     deco: { type: 'sparkles', count: 40, spread: 6, size: 0.35, color: '#fff2b8', seed: 7 },
     light: { type: 'point', color: '#ffd9a0', intensity: 60 },
+    logo: defaultLogo(),
   };
   return merge(base, over as unknown) as Layer;
 }
@@ -149,7 +164,7 @@ const L = (on: boolean, intensity: number, color: string, pos: Vec3): LightDef =
 
 export const defaultScene = (): SceneSettings => ({
   name: 'Black Luxury Studio',
-  bg: { type: 'radial', color: '#26211a', color2: '#050505', angle: 90, image: null, fit: 'cover' },
+  bg: { type: 'radial', color: '#26211a', color2: '#050505', angle: 90, image: null, fit: 'cover', pattern: 'none', patternColor: '#ffffff', patternOpacity: 0.16, patternScale: 1 },
   bgVisible: true,
   decor: 'none', decorColor: '#ffcf70', decorColor2: '#ff8a3d',
   floor: { type: 'glossy', color: '#0a0a0a', roughness: 0.2, reflect: 0.32 },
